@@ -25,7 +25,12 @@ function parseProjectFromQuery(): Project | null {
   const params = new URLSearchParams(location.search)
   const path = params.get('path')
   if (!path) return null
-  return { name: params.get('name') || path, path }
+  const appId = params.get('appId')
+  return {
+    name: params.get('name') || path,
+    path,
+    ...(appId ? { appId } : {}),
+  }
 }
 
 function MissingProjectError() {

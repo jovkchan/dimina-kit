@@ -324,17 +324,18 @@ describe('listPanelVisibility — one entry per registered panel, open iff prese
     expect(storage).toEqual({ id: 'storage', title: 'Storage', open: false })
   })
 
-  it('B3: length always equals the registry size (7), regardless of tree state', () => {
+  it('B3: length always equals the registry size, regardless of tree state', () => {
     const registry = buildDockRegistry()
-    expect(registry.list()).toHaveLength(7)
+    const registrySize = registry.list().length
+    expect(registrySize).toBe(7)
 
-    expect(listPanelVisibility(buildDefaultDockTree(W), registry)).toHaveLength(7)
+    expect(listPanelVisibility(buildDefaultDockTree(W), registry)).toHaveLength(registrySize)
 
     const trimmed = closePanel(
       closePanel(buildDefaultDockTree(W), 'storage'),
       'appdata',
     )
-    expect(listPanelVisibility(trimmed, registry)).toHaveLength(7)
+    expect(listPanelVisibility(trimmed, registry)).toHaveLength(registrySize)
     // registry order is stable: ids match the registry's own ordering.
     expect(listPanelVisibility(trimmed, registry).map((e) => e.id)).toEqual(
       registry.list().map((p) => p.id),

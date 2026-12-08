@@ -443,6 +443,8 @@ function pinSimulatorWidth(tree: LayoutTree, simPanelWidth: number): LayoutTree 
  *    siblings are gone it recreates a debug region below the editor (or beside
  *    the simulator).
  *  - `editor` re-splits above the debug region (or beside the simulator).
+ *  - `git` opens as a full-width row at the bottom (it needs the width for the
+ *    diff view; the user can re-dock it anywhere afterwards).
  *  - `simulator` is re-attached as a top-level sibling of the ENTIRE rest of the
  *    tree (`wrapRoot`, not a `splitPanel` against one specific panel) and
  *    re-pinned to its fixed device width — nesting it inside just one sibling's
@@ -487,8 +489,7 @@ export function reopenPanel(
     return splitPanel(tree, [...present][0]!, 'column', 'editor', 'before')
   }
 
-  if (panelId === 'simulator') {
-    // Simulator is a top-level leading column beside the ENTIRE rest of the
+  if (panelId === 'simulator') {    // Simulator is a top-level leading column beside the ENTIRE rest of the
     // tree — wrapRoot (not splitPanel against a single anchor panel) so it
     // never ends up sharing a slot with just one other panel. `splitPanel`
     // used to target `editor` specifically, which replaced editor's own

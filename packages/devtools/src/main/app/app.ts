@@ -31,6 +31,7 @@ import { createInternalDevtoolsWindow } from '../windows/internal-devtools-windo
 import {
   registerAppIpc,
   registerInternalDevtoolsIpc,
+  registerGitIpc,
   registerTooltipIpc,
   registerProjectCreateIpc,
   registerDevicePickerIpc,
@@ -121,6 +122,9 @@ function registerWorkbenchIpc(
   // simulator toggle would strand a host that disables it on the fatal
   // boot-failure page, or leave placement silently non-functional.
   appRegistry.add(registerViewsIpc(router))
+  // 版本控制面板（Git GUI）的 git 通道。无条件注册：面板按钮始终在工具栏上，
+  // 它不属于任何可开关的 host 模块；真正的鉴权/边界在 handler 的路径校验里。
+  appRegistry.add(registerGitIpc(router))
   // Referer/CORS webRequest policy for the simulator runtime's sessions (shared
   // fallback + every per-project partition). Registered into the app registry so
   // its configurator + per-session listeners are torn down with the app —
@@ -490,6 +494,12 @@ export async function createDevtoolsRuntime(
     // worth keeping — the manager tears it down and the error reaches the
     // caller.
     setupProjectWindow: async (opened, project) => {
+      // 项目窗口的 context 是新建的，`auth` / `mpsBaseUrl` 不会自动继承 —— 而 Git
+      // 面板（初始化仓库、上传、发布）跑在项目窗口里，必须能拿到登录会话与 mps 地址。
+      // 不补这一步，`git:init` 会走「未登录」分支：不请求服务端、不建令牌、不挂 origin。
+      opened.context.auth = auth
+      opened.context.mpsBaseUrl =
+        resolveServerEndpoints(loadWorkbenchSettings())?.mpsBaseUrl ?? config.mpsBaseUrl
       await config.setupProjectWindow?.(instance, {
         path: project.path,
         name: project.name,

@@ -33,9 +33,10 @@ import {
   treeForPersist,
 } from './layout/dock-layout'
 
-// The seven dock panels after splitting the coarse `debug` into five fine ones.
+// The dockable panels after splitting the coarse `debug` into five fine ones.
 // `console` is the only native overlay; the rest are DOM panels (simulator +
-// editor own their own WCV anchors inside their DOM bodies).
+// editor own their own WCV anchors inside their DOM bodies). `git` is the
+// on-demand 版本控制 panel (toolbar button), not part of the default tree.
 const DOCK_PANEL_IDS = new Set([
   'simulator',
   'editor',
@@ -253,6 +254,7 @@ export function ProjectRuntime({ project }: ProjectRuntimeProps) {
       />
       <ProjectToolbar
         compileDropdownRef={popover.compileDropdownRef}
+        gitTarget={{ dirPath: project.path, appId: project.appId, name: project.name }}
         showCompilePanel={popover.showCompilePanel}
         onToggleCompilePanel={popover.toggleCompilePanel}
         compileModeLabel={compileModeLabel(selectedMode(session.compileModes))}

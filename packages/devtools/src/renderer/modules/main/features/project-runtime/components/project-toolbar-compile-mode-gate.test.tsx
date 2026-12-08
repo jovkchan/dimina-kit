@@ -46,6 +46,7 @@ async function renderToolbar(compileModesReady: boolean) {
         setEditorDevtoolsPosition: () => {},
       }}
       simPanelWidth={375}
+      gitTarget={{ dirPath: '/abs/project' }}
     />,
   )
   await act(async () => {

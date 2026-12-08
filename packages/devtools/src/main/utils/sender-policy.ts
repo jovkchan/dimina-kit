@@ -1,6 +1,7 @@
 import type { WebContents } from 'electron'
 // eslint-disable-next-line no-restricted-syntax -- grandfathered(workbench-context): shrink-only
 import type { WorkbenchContext } from '../services/workbench-context.js'
+import { isGitPanelSender } from '../windows/git-panel-window/index.js'
 import type { SenderPolicy } from './ipc-registry.js'
 
 /**
@@ -62,6 +63,11 @@ export function createWorkbenchOwnedSenderCheck(
     // Main window renderer
     if (ctx.windows.isMainSender(sender.id)) return true
 
+    // 版本控制浮层窗口：它属于创建它的项目窗口上下文（headless 独立窗口），
+    // 所以 resolve() 与 policy 都要认它 —— 少了这一条，浮层里的 `git:*` 会在
+    // router.resolve() 阶段就返回 null，被 IpcRegistry 以 sender rejected 拒掉。
+    if (isGitPanelSender(sender.id)) return true
+
     // Standalone settings BrowserWindow renderer
     if (ctx.windows.isSettingsWindowSender(sender.id)) return true
 
@@ -99,6 +105,10 @@ export function createWorkbenchOwnedSenderCheck(
     // 与 settings / popover 同一信任级别 —— 都是 devtools 打包的本地页面。
     const simulatorWindowId = ctx.views.getSimulatorWindowWebContentsId?.()
     if (simulatorWindowId != null && sender.id === simulatorWindowId) return true
+
+    // 版本控制浮层窗口：独立 BrowserWindow（盖住工具栏那行、向下展开）。
+    // 只承认本进程创建的浮层窗口，不动其它窗口的权限。
+    if (isGitPanelSender(sender.id)) return true
 
     // The host-toolbar overlay is DELIBERATELY NOT trusted here. The host loads
     // arbitrary content into it, so granting it the global white-list would open

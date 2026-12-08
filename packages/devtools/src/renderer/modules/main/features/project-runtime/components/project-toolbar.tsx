@@ -1,11 +1,11 @@
 import React from 'react'
-import { ChevronDown, RotateCcw, Settings } from 'lucide-react'
+import { ChevronDown, GitBranch, RotateCcw, Settings } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { StatusDot } from '@/shared/components/status-dot'
 import { UserAvatar, useAuthUser } from '@/shared/components/user-avatar'
 import { useOverlayTooltip } from '@/shared/lib/use-overlay-tooltip'
 import { HEADER_H } from '@/shared/constants'
-import { prepareTooltip, setSettingsVisible } from '@/shared/api'
+import { prepareTooltip, setGitPanelVisible, setSettingsVisible } from '@/shared/api'
 import type { LayoutModel, PanelRegistry } from '@dimina-kit/electron-deck/layout'
 import {
   LayoutVisibilityToggles,
@@ -35,8 +35,10 @@ interface ProjectToolbarProps {
   dockRegistry: PanelRegistry
   /** Layout store — drives the alignment / devtools-position preset toggles. */
   layout: LayoutStoreApi
-  /** Current device width — seeds a reopened simulator's fixed-px column. */
+  /** 当前设备宽度 — seeds a reopened simulator's fixed-px column. */
   simPanelWidth: number
+  /** 版本控制浮层目标：当前项目（path / appId / name）。 */
+  gitTarget: { dirPath: string; appId?: string; name?: string }
   /** 模拟器已弹出到独立窗口：布局开关改为围绕编辑器，且模拟器相关开关停用。 */
   simDetached?: boolean
 }
@@ -72,6 +74,7 @@ export function ProjectToolbar({
   dockRegistry,
   layout,
   simPanelWidth,
+  gitTarget,
   simDetached = false,
 }: ProjectToolbarProps) {
   React.useEffect(() => {
@@ -80,6 +83,7 @@ export function ProjectToolbar({
 
   const relaunchTooltip = useOverlayTooltip('重新编译')
   const settingsTooltip = useOverlayTooltip('设置')
+  const gitTooltip = useOverlayTooltip('版本控制')
   const user = useAuthUser()
   return (
     <div className="flex flex-col shrink-0">
@@ -174,6 +178,23 @@ export function ProjectToolbar({
           simPanelWidth={simPanelWidth}
           simDetached={simDetached}
         />
+
+        <ToolbarDivider />
+
+        {/* 版本控制浮层：点开后从工具栏那行往下展开（不可拖动，关闭即消失）。 */}
+        <Button
+          variant="toolbar"
+          size="icon"
+          className="size-7 rounded-[var(--qd-radius-md)]"
+          onClick={() => {
+            void setGitPanelVisible(true, gitTarget)
+          }}
+          aria-label="版本控制"
+          data-testid="layout-toolbar-toggle-git"
+          {...gitTooltip}
+        >
+          <GitBranch className="size-3.5" />
+        </Button>
 
         <ToolbarDivider />
 

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <!-- Same CSP rationale as entries/main/index.html. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; font-src 'self' data:; media-src 'self' blob: http: https:; connect-src 'self' http: https: ws: wss:;" />
+  <title>版本控制</title>
+  <style>
+    /* 无圆角：浮层是"盖上来的一条"，不要卡片感。 */
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent !important; }
+    #root { height: 100%; border-radius: 0; }
+    /* SLIDE FROM TOP：整块从上方推入。纯 CSS，不依赖主进程推帧。 */
+    @keyframes git-panel-slide {
+      from { transform: translateY(-100%); opacity: 0.5; }
+      to   { transform: translateY(0);     opacity: 1; }
+    }
+    .git-panel-sheet {
+      animation: git-panel-slide 160ms cubic-bezier(.2, .8, .2, 1);
+      border-radius: 0 !important;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="./main.tsx"></script>
+</body>
+</html>

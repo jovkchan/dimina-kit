@@ -88,6 +88,15 @@ export interface WorkbenchSettings {
   lastCreateBaseDir: string | null
     /** 服务端环境列表 + 当前选中的环境。 */
     server: ServerSettings
+  /**
+   * 发布用 git（GitLab）配置。地址由 appId 推导，故只存基址与 group；
+   * 令牌用 safeStorage 加密后存 `tokenEnc`（见 `services/git/settings.ts`）。
+   */
+  git: {
+    baseUrl: string
+    group: string
+    tokenEnc: string | null
+  }
 }
 
 const DEFAULTS: WorkbenchSettings = {
@@ -114,6 +123,12 @@ const DEFAULTS: WorkbenchSettings = {
     selectedId: null,
   },
   lastCreateBaseDir: null,
+  git: {
+    // 空 = 未配置：上传按钮会提示先填 GitLab 基址/group/令牌。
+    baseUrl: '',
+    group: '',
+    tokenEnc: null,
+  },
 }
 
 function getSettingsFile(): string {
@@ -161,6 +176,7 @@ export function loadWorkbenchSettings(): WorkbenchSettings {
           ? data.lastCreateBaseDir
           : DEFAULTS.lastCreateBaseDir,
       server: parseServerSettings(data.server),
+      git: parseGitSettings(data.git),
     }
   } catch {
     return {
@@ -170,7 +186,18 @@ export function loadWorkbenchSettings(): WorkbenchSettings {
       compile: { ...DEFAULTS.compile },
       preview: { ...DEFAULTS.preview },
       server: parseServerSettings(undefined),
+      git: { ...DEFAULTS.git },
     }
+  }
+}
+
+/** 容错解析 git 配置：字段类型不对就当空值，令牌只认字符串。 */
+function parseGitSettings(raw: unknown): WorkbenchSettings['git'] {
+  const src = raw as { baseUrl?: unknown; group?: unknown; tokenEnc?: unknown } | undefined
+  return {
+    baseUrl: typeof src?.baseUrl === 'string' ? src.baseUrl : '',
+    group: typeof src?.group === 'string' ? src.group : '',
+    tokenEnc: typeof src?.tokenEnc === 'string' && src.tokenEnc !== '' ? src.tokenEnc : null,
   }
 }
 

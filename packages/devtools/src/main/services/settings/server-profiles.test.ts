@@ -21,6 +21,7 @@ function settingsWith(server: ServerSettings): WorkbenchSettings {
     theme: 'system',
     lastCreateBaseDir: null,
     server,
+    git: { baseUrl: '', group: '', tokenEnc: null },
   }
 }
 

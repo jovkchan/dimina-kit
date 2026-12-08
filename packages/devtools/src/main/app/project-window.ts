@@ -1,4 +1,5 @@
 import { BrowserWindow, nativeImage } from 'electron'
+import fs from 'node:fs'
 import path from 'path'
 import { DEFAULT_APP_NAME } from '../../shared/brand.js'
 import type { WorkbenchAppConfig } from '../../shared/types.js'
@@ -141,6 +142,9 @@ export function createWorkbenchWindow(
   opts: CreateProjectWindowOptions,
   project: ProjectRef,
 ): ProjectWindow {
+  // appId 也要带进 URL：Git 面板的「初始化仓库 / 上传 / 发布」都靠它定位服务端应用。
+  // 只传 path/name 时渲染层拿不到 appId，上传按钮会一直是禁用态。
+  const appId = readProjectAppId(project.path)
   return createWindowWithContext(
     opts,
     'entries/workbench/index.html',
@@ -152,6 +156,17 @@ export function createWorkbenchWindow(
     // `ready-to-show` handler show the window itself and race that gate.
     // `config.projectWindow?.autoShow` is read by the gate instead, not here.
     false,
-    { path: project.path, name: project.name ?? '' },
+    { path: project.path, name: project.name ?? '', ...(appId ? { appId } : {}) },
   )
+}
+
+/** 从项目自己的 `project.config.json` 读 appid（唯一事实来源）。 */
+function readProjectAppId(dirPath: string): string | undefined {
+  try {
+    const raw = fs.readFileSync(path.join(dirPath, 'project.config.json'), 'utf-8')
+    const cfg = JSON.parse(raw) as { appid?: unknown }
+    return typeof cfg.appid === 'string' && cfg.appid.trim() ? cfg.appid.trim() : undefined
+  } catch {
+    return undefined
+  }
 }

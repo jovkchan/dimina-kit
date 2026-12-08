@@ -48,6 +48,7 @@ export default defineConfig({
         hostSidebarDefault: resolve(rendererRoot, 'entries/host-sidebar-default/index.html'),
         simulatorToolbar: resolve(rendererRoot, 'entries/simulator-toolbar/index.html'),
         serverSettings: resolve(rendererRoot, 'entries/server-settings/index.html'),
+        gitPanel: resolve(rendererRoot, 'entries/git-panel/index.html'),
       },
     },
   },

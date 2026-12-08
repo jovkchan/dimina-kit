@@ -12,6 +12,28 @@ export interface MpsAppCreator {
   createApp(name: string): Promise<string>
   /** 我负责的应用（`/v1/dev/app/list`），用于项目列表与服务端对账。 */
   listApps(): Promise<RemoteApp[]>
+  /**
+   * 触发服务端编译已推送的 tag（`POST /v1/dev/version/submit`）。
+   * 服务端用自己那份仓库令牌 clone(tag) → 编译 → 产物入 MinIO。
+   */
+  submitVersion(appId: string, gitTag: string, changelog?: string): Promise<{ versionId?: number }>
+  /**
+   * 仓库地址 + 推送凭据（`GET /v1/dev/app/repo`）。
+   *
+   * 地址与令牌都由服务端下发：客户端不配置 GitLab 基址/group/令牌，也不落盘 ——
+   * `pushUrl` 只在这次 push 里用一次。
+   */
+  getRepo(appId: string): Promise<MpsRepoInfo>
+}
+
+/** 服务端下发的仓库信息。 */
+export interface MpsRepoInfo {
+  appId: string
+  /** 只读展示用的仓库地址（不含令牌）。 */
+  repoUrl: string
+  /** 带用户专用令牌的推送地址；用完即弃，不落盘。 */
+  pushUrl: string
+  branch: string
 }
 
 /** 服务端应用（只取列表用的字段）。 */
@@ -32,7 +54,7 @@ export interface MpsDeps {
 interface MpsEnvelope {
   code?: number
   msg?: string
-  data?: { appId?: unknown }
+  data?: { appId?: unknown; versionId?: unknown }
 }
 
 interface MpsListEnvelope {
@@ -98,6 +120,49 @@ export function createMpsAppCreator(deps: MpsDeps): MpsAppCreator {
           ...(typeof row.status === 'string' ? { status: row.status } : {}),
         }))
         .filter((app) => app.appId !== '')
+    },
+
+    async submitVersion(appId: string, gitTag: string, changelog?: string) {
+      const res = await fetch(`${base}/v1/dev/version/submit`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${deps.token}`,
+        },
+        body: JSON.stringify({ appId, gitTag, ...(changelog ? { changelog } : {}) }),
+      })
+      let body: MpsEnvelope | null
+      try {
+        body = (await res.json()) as MpsEnvelope
+      } catch {
+        body = null
+      }
+      if (!res.ok) throw mpsError(res.status, body)
+      const versionId = body?.data?.versionId
+      return typeof versionId === 'number' ? { versionId } : {}
+    },
+
+    async getRepo(appId: string): Promise<MpsRepoInfo> {
+      const res = await fetch(`${base}/v1/dev/app/repo?appId=${encodeURIComponent(appId)}`, {
+        headers: { authorization: `Bearer ${deps.token}` },
+      })
+      let body: MpsListEnvelope | null
+      try {
+        body = (await res.json()) as MpsListEnvelope
+      } catch {
+        body = null
+      }
+      if (!res.ok) throw mpsError(res.status, (body as MpsEnvelope | null) ?? null)
+      const data = (body?.data ?? {}) as Record<string, unknown>
+      const repoUrl = typeof data.repoUrl === 'string' ? data.repoUrl : ''
+      const pushUrl = typeof data.pushUrl === 'string' ? data.pushUrl : ''
+      if (!repoUrl || !pushUrl) throw new Error('服务端未返回仓库地址')
+      return {
+        appId,
+        repoUrl,
+        pushUrl,
+        branch: typeof data.branch === 'string' && data.branch ? data.branch : 'main',
+      }
     },
   }
 }

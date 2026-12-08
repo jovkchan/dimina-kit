@@ -326,6 +326,147 @@ export const ProjectsRemoveSchema = z.tuple([AbsolutePath])
 /** projects:openEditDialog — absolute project directory path. */
 export const ProjectsOpenEditDialogSchema = z.tuple([AbsolutePath])
 
+// ── Git panel ────────────────────────────────────────────────────────────
+//
+// 仓库目录来自渲染层的当前项目路径；`filePath` 是仓库相对路径（不允许绝对路径，
+// 否则 git 会把它当成仓库外的文件，等于放开任意路径读写）。
+
+const RepoRelativePath = z
+  .string()
+  .min(1)
+  .refine((p) => !p.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(p) && !p.includes('\0'), 'must be repo-relative')
+
+/** git:status */
+export const GitStatusSchema = z.tuple([AbsolutePath])
+
+/** git:diff — (dirPath, filePath, staged) */
+export const GitDiffSchema = z.tuple([AbsolutePath, RepoRelativePath, z.boolean()])
+
+/** git:stage / git:unstage — (dirPath, filePath?) */
+export const GitStageSchema = z.tuple([AbsolutePath, RepoRelativePath.optional()])
+export const GitUnstageSchema = GitStageSchema
+
+/** git:commit — (dirPath, message) */
+export const GitCommitSchema = z.tuple([AbsolutePath, z.string().min(1).max(20_000)])
+
+/** git:branches / git:submodules */
+export const GitRepoOnlySchema = z.tuple([AbsolutePath])
+
+/** git:log — (dirPath, limit?) */
+export const GitLogSchema = z.tuple([
+  AbsolutePath,
+  z.number().int().min(1).max(200).optional(),
+])
+
+/** git:upload — 上传（推送）发布副本；填了版本号才打 tag 并触发服务端编译。 */
+export const GitUploadSchema = z.tuple([
+  AbsolutePath,
+  // appId 由服务端生成：小程序 appId 形如 `jymp<16hex>`，这里只做保守字符限制。
+  z.string().min(4).max(64).regex(/^[A-Za-z0-9_-]+$/),
+  /** 版本号（tag）：可选。空 = 只提交推送，不发布。 */
+  z.string().max(100).optional(),
+  z.string().max(20_000).optional(),
+])
+
+/** git:setPanelVisible — (visible, target?) target 仅打开时使用。 */
+export const GitPanelVisibleSchema = z.union([
+  z.tuple([z.literal(false)]),
+  z.tuple([
+    z.literal(true),
+    z.looseObject({
+      dirPath: AbsolutePath,
+      appId: z.string().min(1).max(64).optional(),
+      name: z.string().max(200).optional(),
+    }),
+  ]),
+])
+
+/** 分支/标签名：git 认可的字符，且不能以 `-` 开头。 */
+const RefName = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((v) => !v.startsWith('-') && !/[\s~^:?*[\\]/.test(v), 'invalid ref name')
+
+/** git:stashList */
+export const GitStashListSchema = z.tuple([AbsolutePath])
+
+/** git:stashSave — (dirPath, message?, includeUntracked?) */
+export const GitStashSaveSchema = z.tuple([
+  AbsolutePath,
+  z.string().max(500).optional(),
+  z.boolean().optional(),
+])
+
+/** git:stashAction — (dirPath, index, action) */
+export const GitStashActionSchema = z.tuple([
+  AbsolutePath,
+  z.number().int().min(0).max(1000),
+  z.enum(['apply', 'pop', 'drop']),
+])
+
+/** git:createBranch — (dirPath, name, from?) */
+export const GitCreateBranchSchema = z.tuple([AbsolutePath, RefName, RefName.optional()])
+
+/** git:deleteBranch — (dirPath, name) */
+export const GitDeleteBranchSchema = z.tuple([AbsolutePath, RefName])
+
+/** git:merge — (dirPath, branch, noFf?) */
+export const GitMergeSchema = z.tuple([AbsolutePath, RefName, z.boolean().optional()])
+
+/** git:tags / git:remotes */
+export const GitTagsSchema = z.tuple([AbsolutePath])
+export const GitRemotesSchema = z.tuple([AbsolutePath])
+
+/** 提交哈希：只允许十六进制，避免把任意字符串拼进命令。 */
+const CommitHash = z
+  .string()
+  .min(4)
+  .max(40)
+  .regex(/^[0-9a-fA-F]+$/, 'invalid commit hash')
+
+/** git:commitDetail — (dirPath, hash) */
+export const GitCommitDetailSchema = z.tuple([AbsolutePath, CommitHash])
+
+/** git:commitFileDiff — (dirPath, hash, filePath) */
+export const GitCommitFileDiffSchema = z.tuple([AbsolutePath, CommitHash, RepoRelativePath])
+
+/** git:init — (dirPath, appId?) */
+export const GitInitSchema = z.tuple([
+  AbsolutePath,
+  z.string().min(4).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
+])
+
+/** git:getConfig / git:saveConfig */
+export const GitGetConfigSchema = z.tuple([AbsolutePath])
+export const GitSaveConfigSchema = z.tuple([
+  AbsolutePath,
+  z.looseObject({
+    userName: z.string().max(200),
+    userEmail: z.string().max(200),
+    ignore: z.string().max(200_000),
+  }),
+])
+
+/** git:op — (dirPath, op, branch?) */export const GitOpSchema = z.tuple([  AbsolutePath,
+  z.enum(['fetch', 'pull', 'push', 'merge', 'checkout']),
+  z.string().min(1).max(200).refine((b) => !b.startsWith('-'), 'invalid branch').optional(),
+])
+
+/**
+ * git:archive — (dirPath, ref?)。
+ * `ref` 只允许分支/tag/commit 这类引用名，禁止以 `-` 开头（否则会被 git 当成选项）。
+ */
+export const GitArchiveSchema = z.tuple([
+  AbsolutePath,
+  z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((r) => !r.startsWith('-') && !r.includes('\0'), 'invalid ref')
+    .optional(),
+])
+
 /**
  * workbenchSettings:save — full WorkbenchSettings object.
  *
@@ -362,6 +503,12 @@ export const WorkbenchSettingsSaveSchema = z.tuple([
         }),
       ),
       selectedId: z.union([z.string(), z.null()]),
+    }),
+    // 发布用 git：地址由 appId 推导，令牌只以加密值回传，避免明文出现在渲染层。
+    git: z.looseObject({
+      baseUrl: z.string(),
+      group: z.string(),
+      tokenEnc: z.union([z.string(), z.null()]),
     }),
   }),
 ])

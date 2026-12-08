@@ -60,6 +60,7 @@ async function renderToolbar() {
         setEditorDevtoolsPosition: () => {},
       }}
       simPanelWidth={375}
+      gitTarget={{ dirPath: '/abs/project' }}
     />,
   )
   // Flush mount effects + any pending IPC promise resolutions so a legacy

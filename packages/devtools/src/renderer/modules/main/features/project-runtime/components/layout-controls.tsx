@@ -236,8 +236,7 @@ export function LayoutDevtoolsPositionToggles({
   )
 }
 
-function ToggleButton({
-  active,
+function ToggleButton({  active,
   disabled,
   onClick,
   label,

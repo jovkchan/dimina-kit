@@ -330,12 +330,78 @@ export interface ProjectCreateDefaults {
   baseDir: string
 }
 
+// ── Git（版本控制面板） ───────────────────────────────────────────────────
+//
+// 全部以「仓库目录」为第一个参数（渲染层传当前项目路径）。写操作只在主进程
+// 执行 git，渲染层永远不接触命令行。
+
+export const GitChannel = {
+  /** 工作区状态（porcelain v2）+ 分支/ahead-behind。 */
+  Status: 'git:status',
+  /** 单文件 unidiff；第三个参数 staged 决定读暂存区还是工作区。 */
+  Diff: 'git:diff',
+  /** 暂存单个文件，省略路径时暂存全部。 */
+  Stage: 'git:stage',
+  /** 取消暂存单个文件，省略路径时全部取消。 */
+  Unstage: 'git:unstage',
+  Commit: 'git:commit',
+  Branches: 'git:branches',
+  Submodules: 'git:submodules',
+  /** 最近提交（默认 30 条）。 */
+  Log: 'git:log',
+  /**
+   * 把 git 版本打成 ZIP 并保存到本地（`git archive`，取的是提交内容而不是工作区）。
+   * 入参 `{ dirPath, ref? }`，ref 缺省为 HEAD；用户取消保存返回 null。
+   */
+  Archive: 'git:archive',
+  /**
+   * 上传（= 推送）：把当前源码同步进独立发布副本 → commit → 打 tag → push →
+   * 触发服务端编译。入参 `{ dirPath, appId, tagName, changelog? }`。
+   */
+  Upload: 'git:upload',
+  /** 抓取/拉取/推送/合并/切分支：入参 `{ dirPath, op, branch? }`。 */
+  Op: 'git:op',
+  /** 贮藏列表。 */
+  StashList: 'git:stashList',
+  /** 贮藏当前改动：`{ dirPath, message?, includeUntracked? }`。 */
+  StashSave: 'git:stashSave',
+  /** 应用/弹出/删除贮藏：`{ dirPath, index, action }`。 */
+  StashAction: 'git:stashAction',
+  /** 创建分支：`{ dirPath, name, from? }`。 */
+  CreateBranch: 'git:createBranch',
+  /** 删除分支：`{ dirPath, name }`。 */
+  DeleteBranch: 'git:deleteBranch',
+  /** 合并：`{ dirPath, branch, noFf? }`。 */
+  Merge: 'git:merge',
+  /** 标签列表。 */
+  Tags: 'git:tags',
+  /** 远程列表（只读展示）。 */
+  Remotes: 'git:remotes',
+  /** 提交详情：`{ dirPath, hash }`。 */
+  CommitDetail: 'git:commitDetail',
+  /** 某次提交里单文件的 diff：`{ dirPath, hash, filePath }`。 */
+  CommitFileDiff: 'git:commitFileDiff',
+  /** 读取 git 设置（user.name/email + .gitignore）。 */
+  GetConfig: 'git:getConfig',
+  /** 保存 git 设置。 */
+  SaveConfig: 'git:saveConfig',
+  /**
+   * 初始化仓库：`{ dirPath, appId? }`。有 appId 且配置了 GitLab 基址/group 时
+   * 顺带挂上 origin（新建项目的本地目录通常还没有 `.git`）。
+   */
+  Init: 'git:init',
+  /**
+   * 顶部浮层的开关：`true` = 打开（覆盖工具栏那一行、向下展开），`false` = 关闭。
+   * 打开时入参为 `{ dirPath, appId?, name? }`，由主进程把目标下发给浮层页面。
+   */
+  SetPanelVisible: 'git:setPanelVisible',
+} as const
+
 // ── Dialog ───────────────────────────────────────────────────────────────
 
 export const DialogChannel = {
   OpenDirectory: 'dialog:openDirectory',
 } as const
-
 // ── Window ───────────────────────────────────────────────────────────────
 
 export const WindowChannel = {
