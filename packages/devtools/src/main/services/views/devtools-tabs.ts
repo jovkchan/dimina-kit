@@ -106,6 +106,28 @@ export function buildCustomizeTabsScript(
 }
 
 /**
+ * Build the `executeJavaScript` source that switches the DevTools front-end to
+ * the host's UI language.
+ *
+ * `--lang` 只影响 Chromium 自己的界面，`devtools://` 前端是独立的一套 NLS：
+ * 它在启动时读 `InspectorFrontendHost.getPreferences()` 里的 `language`，
+ * 拿不到就退回 `navigator.language` 的英文兜底。所以这里显式写一次偏好，
+ * 再触发一次前端重载 —— 偏好只在启动时读，不重载不会生效。
+ *
+ * 只在中文系统上调用（见调用方），英文系统保持原样。
+ */
+export function buildDevtoolsLocaleScript(language: string): string {
+  const langJson = JSON.stringify(language)
+  return `(function(){
+    try {
+      var IFH = globalThis.InspectorFrontendHost;
+      if (!IFH || typeof IFH.setPreference !== 'function') return;
+      IFH.setPreference('language', ${langJson});
+    } catch (_) {}
+  })()`
+}
+
+/**
  * Build the `executeJavaScript` source that forces the DevTools front-end to
  * render its context menus as PAGE menus (soft menus) instead of asking the
  * host via `showContextMenuAtPoint()`.

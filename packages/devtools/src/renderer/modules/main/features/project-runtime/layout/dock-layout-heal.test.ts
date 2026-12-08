@@ -20,7 +20,7 @@
 import { describe, expect, it } from 'vitest'
 import { serializeLayout, validateTree } from '@dimina-kit/electron-deck/layout'
 import type { LayoutNode, LayoutTree } from '@dimina-kit/electron-deck/layout'
-import { buildDefaultDockTree, buildDockModel } from './dock-layout'
+import { buildDefaultDockTree, buildDockModel, treeForPersist } from './dock-layout'
 
 type TabsNode = Extract<LayoutNode, { kind: 'tabs' }>
 type SplitNode = Extract<LayoutNode, { kind: 'split' }>
@@ -288,3 +288,81 @@ describe('buildDockModel — the healed tree is a fixed point (idempotent under 
     expect(serializeLayout(secondPass)).toBe(healedSerialized)
   })
 })
+
+describe('buildDockModel — the simulator is open by default (healed back in on restore)', () => {
+  // A tree persisted while the simulator was DETACHED: the detached window hosts
+  // the WCV, so this window's dock drops the panel to avoid painting an empty
+  // placeholder, and that projection got persisted. Restoring it verbatim came up
+  // with no simulator at all — indistinguishable from a deliberate hide.
+  const detachedProjectionJson = JSON.stringify({
+    version: 1,
+    root: {
+      kind: 'split',
+      id: 'dock-root',
+      orientation: 'column',
+      children: [
+        { kind: 'tabs', id: 'g-editor', panels: ['editor'], active: 'editor' },
+        { kind: 'tabs', id: 'g-debug', panels: [...DEBUG_PANELS], active: 'wxml' },
+      ],
+      sizes: [70, 30],
+    },
+  })
+
+  it('re-inserts a missing simulator as a leading, device-width-floored column and keeps the rest', () => {
+    const restored = buildDockModel(detachedProjectionJson, W, KNOWN_7).get()
+
+    expect(collectPanelIds(restored.root).has('simulator')).toBe(true)
+    expect(restored.root.kind).toBe('split')
+    if (restored.root.kind !== 'split') return
+
+    // A leading column beside the ENTIRE restored tree (not a slice of it), so
+    // the device-width floor cannot squeeze one sibling to zero.
+    expect(restored.root.orientation).toBe('row')
+    const [leading, rest] = restored.root.children as [LayoutNode, LayoutNode]
+    expect(leading.kind).toBe('tabs')
+    if (leading.kind === 'tabs') expect(leading.panels).toEqual(['simulator'])
+    expect(restored.root.constraints?.[0]).toEqual({ minPx: W })
+
+    // The persisted arrangement survives inside the restored subtree.
+    expect(collectPanelIds(rest).has('editor')).toBe(true)
+    for (const id of DEBUG_PANELS) {
+      expect(collectPanelIds(rest).has(id), `${id} must survive the simulator heal`).toBe(true)
+    }
+  })
+
+  it('is a fixed point: the healed serialization restores identically', () => {
+    const healed = serializeLayout(buildDockModel(detachedProjectionJson, W, KNOWN_7).get())
+
+    const secondPass = serializeLayout(buildDockModel(healed, W, KNOWN_7).get())
+
+    expect(secondPass).toBe(healed)
+  })
+
+  it('a tree that already has the simulator round-trips unchanged', () => {
+    const serialized = serializeLayout(buildDefaultDockTree(W))
+
+    const restored = buildDockModel(serialized, W, KNOWN_7).get()
+
+    expect(serializeLayout(restored)).toBe(serialized)
+  })
+
+  it('the durable record keeps the simulator even while it is detached (write side)', () => {
+    // While detached this window closes the simulator panel; the projection must
+    // not reach localStorage, or the next launch loses the simulator entirely.
+    const projection = buildDockModel(detachedProjectionJson, W, KNOWN_7).get()
+
+    const persisted = treeForPersist(projection, W, true)
+
+    expect(collectPanelIds(persisted.root).has('simulator')).toBe(true)
+    // and the written record then restores as-is (no second repair needed)
+    const reread = serializeLayout(buildDockModel(serializeLayout(persisted), W, KNOWN_7).get())
+    expect(reread).toBe(serializeLayout(persisted))
+  })
+
+  it('a docked window persists its own tree verbatim (no simulator is invented)', () => {
+    const tree = buildDefaultDockTree(W)
+
+    expect(treeForPersist(tree, W, false)).toBe(tree)
+  })
+})
+

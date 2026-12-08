@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron'
+import type { BrowserWindow, WebContents } from 'electron'
 import { WebContentsView } from 'electron'
 import { createOverlayPanel, type OverlayPanel } from '@dimina-kit/electron-deck/main'
 import { mainPreloadPath } from '../../utils/paths.js'
@@ -100,6 +100,13 @@ export function createOverlayPanelsView(
   deps: {
     /** The host-toolbar strip height that offsets the overlay top edge. */
     getHostToolbarHeight(): number
+    /**
+     * The detached simulator window, when the simulator is popped out. The
+     * device picker opens in THAT window (the one the user is looking at),
+     * above the simulator WCV. Lazy thunk — the simulator domain is built after
+     * this module.
+     */
+    getSimulatorWindow?: () => BrowserWindow | null
   },
 ): OverlayPanelsView {
   function overlayHeaderHeight(): number {
@@ -194,6 +201,13 @@ export function createOverlayPanelsView(
     return { x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, height) }
   }
 
+  /** Full-content bounds of `win` (falls back to the main window when gone). */
+  function contentBoundsOf(win: BrowserWindow | null): layout.Bounds {
+    const target = win && !win.isDestroyed() ? win : ctx.windows.mainWindow
+    const [width = 0, height = 0] = target.getContentSize()
+    return { x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, height) }
+  }
+
   const projectCreateDialogPanel: OverlayPanel<ProjectCreateShowPayload> = createOverlayPanel<ProjectCreateShowPayload>({
     electron: { createWebContentsView: (opts) => new WebContentsView(opts) },
     rendererDir: ctx.rendererDir,
@@ -250,6 +264,27 @@ export function createOverlayPanelsView(
 
   let tooltipRequestId = 0
   let activeTooltip: { requestId: number; anchor: TooltipShowPayload['anchor'] } | null = null
+
+  // The window the device picker is currently shown in (null = the main window).
+  // Tracked so a resize/reposition uses the right window's coordinate space and
+  // so the picker moves back when the simulator returns.
+  let devicePickerHostWindow: BrowserWindow | null = null
+
+  function repositionDevicePickerIfPresent(): void {
+    if (!devicePickerPanel.isPresent()) return
+    if (devicePickerHostWindow && devicePickerHostWindow.isDestroyed()) {
+      devicePickerHostWindow = null
+    }
+    devicePickerPanel.reposition(contentBoundsOf(devicePickerHostWindow))
+  }
+
+  function bindDevicePickerResize(win: BrowserWindow | null): void {
+    if (devicePickerHostWindow && !devicePickerHostWindow.isDestroyed()) {
+      devicePickerHostWindow.removeListener('resize', repositionDevicePickerIfPresent)
+    }
+    devicePickerHostWindow = win
+    if (win && !win.isDestroyed()) win.on('resize', repositionDevicePickerIfPresent)
+  }
 
   async function showSettings(): Promise<void> {
     const [w = 0, h = 0] = ctx.windows.mainWindow.getContentSize()
@@ -315,11 +350,24 @@ export function createOverlayPanelsView(
   }
 
   function showDevicePicker(data: DevicePickerShowPayload): void {
-    devicePickerPanel.show(data, fullWindowBounds())
+    // The simulator may be popped out into its own window. The picker must open
+    // THERE — over the simulator WCV the user is looking at — instead of in the
+    // project window (where it would be invisible behind the detached window).
+    const simWindow = deps.getSimulatorWindow?.() ?? null
+    const target = simWindow && !simWindow.isDestroyed() ? simWindow : null
+    bindDevicePickerResize(target)
+    devicePickerPanel.show(data, contentBoundsOf(target))
+    if (target) {
+      // The picker is a WebContentsView owned by this reconcile tree; point it
+      // at the simulator window so its next attach paints above the WCV.
+      reconciler.setViewHost(VIEW_ID.devicePicker, target)
+      reconciler.reconcileNow()
+    }
   }
 
   function hideDevicePicker(): void {
     devicePickerPanel.hide()
+    bindDevicePickerResize(null)
   }
 
   function notifyUpdateDownloadProgress(percent: number): void {
@@ -366,7 +414,7 @@ export function createOverlayPanelsView(
       updateDialogPanel.reposition(fullWindowBounds())
     }
     if (devicePickerPanel.isPresent() && reconciler.hasOverlayDesired(VIEW_ID.devicePicker)) {
-      devicePickerPanel.reposition(fullWindowBounds())
+      repositionDevicePickerIfPresent()
     }
   }
 
@@ -384,6 +432,7 @@ export function createOverlayPanelsView(
   }
 
   function destroyDialogs(): void {
+    bindDevicePickerResize(null)
     projectCreateDialogPanel.destroy()
     updateDialogPanel.destroy()
     devicePickerPanel.destroy()

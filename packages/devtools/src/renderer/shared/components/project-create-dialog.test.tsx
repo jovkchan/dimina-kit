@@ -235,4 +235,26 @@ describe('ProjectCreateDialog', () => {
     const pathInput = screen.getByLabelText(/目录|路径/) as HTMLInputElement
     expect(pathInput.value).toBe('/preexisting')
   })
+
+  it('selects the first supplied template by default', () => {
+    render(
+      <ProjectCreateDialog
+        open
+        templates={[
+          { id: 'tablet-landscape', name: 'Tablet Landscape' },
+          { id: 'blank', name: 'Blank' },
+        ]}
+        onSubmit={() => {}}
+        onCancel={() => {}}
+        onBrowse={() => Promise.resolve(null)}
+      />,
+    )
+
+    expect(
+      screen.getByRole('button', { name: /Tablet Landscape/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.getByRole('button', { name: /Blank/ }),
+    ).toHaveAttribute('aria-pressed', 'false')
+  })
 })

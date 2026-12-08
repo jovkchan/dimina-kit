@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Contract: SimulatorPanel renders a bottom-toolbar "debug" icon button
  * `[data-testid="sim-open-internal-devtools"]` that opens the main window's
  * detached Chrome DevTools (Phase 0 of the standalone floating CDP debug
@@ -43,6 +43,10 @@ function panel(overrides: {
     device: DEVICE,
     zoom: 100,
     onOpenDevicePicker: () => {},
+    orientation: 'landscape',
+    onOrientationChange: () => {},
+    detached: false,
+    onToggleDetached: () => {},
     onZoomChange: () => {},
     compileStatus: { status: 'ready', message: '' },
     currentPage: overrides.currentPage ?? '',

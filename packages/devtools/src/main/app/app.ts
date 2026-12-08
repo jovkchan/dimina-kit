@@ -1,8 +1,12 @@
-import { setupCdpPort, registerDifileScheme, suppressInsecureCspWarnings } from './bootstrap.js'
+import { setupCdpPort, registerDifileScheme, setupLocale, suppressInsecureCspWarnings } from './bootstrap.js'
 import { installMaxListenersWarningDiagnostic } from './max-listeners-diagnostic.js'
 
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, Menu, session } from 'electron'
+import { DEFAULT_APP_NAME } from '../../shared/brand.js'
+import { AuthChannel } from '../../shared/ipc-channels.js'
 import type { WorkbenchAppConfig } from '../../shared/types.js'
+import { createAuthService, type AuthService, type AuthSession } from '../services/auth/index.js'
+import { createLoginWindow } from '../windows/login-window/index.js'
 import type {
   SimulatorUiExtensionHandle,
   SimulatorUiExtensionRegistration,
@@ -23,6 +27,7 @@ import {
   registerViewsIpc,
 } from '../ipc/index.js'
 import { registerProjectFsIpc } from '../ipc/project-fs.js'
+import { registerAuthIpc } from '../ipc/auth.js'
 import { setupSimulatorSessionPolicy } from '../services/views/simulator-session-policy.js'
 import { setupCompileWorkerStandby } from '../services/compile-standby.js'
 import { installThemeBackgroundSync } from '../utils/theme.js'
@@ -123,11 +128,68 @@ function registerWorkbenchIpc(
   registerModuleIpc(config, router, appRegistry)
 }
 
+/**
+ * 显示登录窗口并等待登录成功。
+ *
+ * 登录 IPC 在这里临时注册（而不是走 `registerWorkbenchIpc`）：此时还没有任何
+ * 窗口 context，登录窗口也不属于任何项目。登录成功后立刻注销，避免登录窗口
+ * 关闭后仍留着一个能改登录态的通道。
+ *
+ * 用户直接关掉登录窗口 = 放弃登录，整个应用退出。
+ */
+async function waitForLogin(
+  auth: AuthService,
+  rendererDir: string,
+  appRegistry: DisposableRegistry,
+): Promise<void> {
+  const loginWindow = createLoginWindow(rendererDir)
+  const broadcast = (session: AuthSession | null): void => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed() || win.webContents.isDestroyed()) continue
+      win.webContents.send(AuthChannel.SessionChanged, session)
+    }
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const registry = new IpcRegistry((sender) => sender === loginWindow.webContents)
+    registry.handle(AuthChannel.GetSession, () => auth.current())
+    registry.handle(AuthChannel.GetLastUsername, () => auth.lastUsername())
+    registry.handle(AuthChannel.Login, async (_event, credentials: unknown) => {
+      const input = credentials as { username?: unknown; password?: unknown } | null
+      const session = await auth.login({
+        username: typeof input?.username === 'string' ? input.username : '',
+        password: typeof input?.password === 'string' ? input.password : '',
+      })
+      broadcast(session)
+      // 让渲染层先收到成功结果，再关窗。
+      setImmediate(() => {
+        if (!loginWindow.isDestroyed()) loginWindow.close()
+        resolve()
+      })
+      return session
+    })
+
+    loginWindow.once('closed', () => {
+      void registry.dispose()
+      // 已登录（上面的 close 触发）→ resolve 已执行，这里是幂等的。
+      if (!auth.current()) reject(new Error('login cancelled'))
+    })
+  }).catch((err) => {
+    // 用户关窗放弃登录：直接退出，不留下一个没有主窗口的进程。
+    app.quit()
+    throw err
+  })
+
+  appRegistry.add(toDisposable(() => { /* 登录窗口已自行关闭 */ }))
+}
+
 export interface WorkbenchAppInstance {
   /** The project-list window. It stays open for the whole session. */
   mainWindow: BrowserWindow
   /** The project-list window's context. Workbench windows have their own. */
   context: WorkbenchContext
+  /** jcgo 登录服务；未配置 `authBaseUrl` 时为 null。 */
+  auth: AuthService | null
   /**
    * Open `project` in its own workbench window, or focus the window already
    * showing it. This is the only way a project is opened: the list window never
@@ -166,7 +228,9 @@ export interface WorkbenchAppInstance {
 export function runDevtoolsBootstrap(config: WorkbenchAppConfig = {}): void {
   // Lock the visible app name BEFORE app.whenReady so the dock label, ⌘-Tab
   // card and macOS app-menu first item read the brand in dev + packaged.
-  try { app.setName(config.appName ?? 'Dimina DevTools') } catch { /* electron stub in tests */ }
+  try { app.setName(config.appName ?? DEFAULT_APP_NAME) } catch { /* electron stub in tests */ }
+  // 界面语言必须在 ready 之前定下来（Chromium 只读一次）。
+  setupLocale()
   setupCdpPort()
   // Dev-only: silence Electron Insecure-CSP warning; no-op when packaged.
   suppressInsecureCspWarnings()
@@ -239,11 +303,40 @@ export async function createDevtoolsRuntime(
   // stripping every handler out from under the workbench windows still open.
   const appRegistry = new DisposableRegistry()
 
+  // ── 登录门 ────────────────────────────────────────────────────────────
+  // 配了 authBaseUrl 就先开登录窗口，登录成功才建项目列表窗口。登录态由主进程
+  // 单例持有，两个窗口读同一份（见 services/auth）。
+  const auth = config.authBaseUrl
+    ? createAuthService({ baseUrl: config.authBaseUrl })
+    : null
+  if (auth) {
+    // 上次的会话还在（且服务端仍认）就直接跳过登录窗口。
+    await auth.restore()
+    if (!auth.current()) {
+      await waitForLogin(auth, rendererDir, appRegistry)
+    }
+  }
+
   const launcher = createLauncherWindow({ config, rendererDir, appServices, router })
   const { window: mainWindow, context } = launcher
   const projectList = createProjectListSurface({ window: mainWindow, context })
 
   registerWorkbenchIpc(config, router, context, mainWindow, appRegistry)
+
+  // 登录态 IPC：应用级，任何受信窗口都能读/改。登录窗口自己那份临时注册已在
+  // waitForLogin 里注销，这里接管后续（侧边栏头像、退出登录）。
+  if (auth) {
+    appRegistry.add(registerAuthIpc({
+      auth,
+      senderPolicy: (sender) => router.resolve(sender) !== null,
+      broadcast: (session) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (win.isDestroyed() || win.webContents.isDestroyed()) continue
+          win.webContents.send(AuthChannel.SessionChanged, session)
+        }
+      },
+    }))
+  }
   // No `setupWindowModules` here: the only per-window module is the simulator's
   // bridge router, and the project list runs no mini-app — it has no simulator,
   // no service host and no page stack. Installing one here would also claim the
@@ -301,6 +394,10 @@ export async function createDevtoolsRuntime(
         window: opened.window,
         context: opened.context,
       })
+      // 打开项目后隐藏项目列表：工作台窗口是用户此刻要看的界面，两个窗口并排
+      // 只会让人分不清哪个是「当前项目」。关闭最后一个工作台时
+      // `onBeforeClose` 会把列表窗口重新显示出来。
+      if (!mainWindow.isDestroyed() && mainWindow.isVisible()) mainWindow.hide()
     },
     setupWindowModules: (ctx) => {
       setupWindowModules(config, ctx)
@@ -347,6 +444,7 @@ export async function createDevtoolsRuntime(
   const instance: WorkbenchAppInstance = {
     mainWindow,
     context,
+    auth,
     ipc: hostIpc,
     // `awaitReady: false`: `ready` only resolves once `config.onSetup` itself
     // settles (`markReady(setup)` below), so a host that calls
@@ -391,7 +489,48 @@ export async function createDevtoolsRuntime(
     return 'hello'
   })
 
-  installHostSidebarDefault(context, rendererDir)
+  installHostSidebarDefault({
+    ...context,
+    getAuthSession: () => auth?.current() ?? null,
+    onAuthMenuRequested: () => {
+      const session = auth?.current()
+      if (!session) return
+      const menu = Menu.buildFromTemplate([
+        {
+          label: `${session.user.nickName || session.user.userName}${session.user.deptName ? ` · ${session.user.deptName}` : ''}`,
+          enabled: false,
+        },
+        { type: 'separator' },
+        {
+          label: '退出登录',
+          click: () => {
+            void auth?.logout().then(() => {
+              // 回到登录窗口：关掉所有窗口，重新走一遍启动流程。
+              for (const win of BrowserWindow.getAllWindows()) {
+                if (!win.isDestroyed()) win.close()
+              }
+              app.relaunch()
+              app.exit(0)
+            })
+          },
+        },
+      ])
+      // 不传 x/y：原生菜单在鼠标当前位置弹出，正好贴着刚点的头像。
+      // 硬算坐标会随窗口位置/DPI 漂移，且侧边栏是独立 WebContentsView，
+      // 它的 bounds 与主窗口坐标系的换算没有必要在这里重复一遍。
+      menu.popup({ window: mainWindow })
+    },
+    onLogoutRequested: () => {
+      if (!auth) return
+      void auth.logout().then(() => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.close()
+        }
+        app.relaunch()
+        app.exit(0)
+      })
+    },
+  }, rendererDir)
 
   // Run inside an async IIFE so a hook that throws SYNCHRONOUSLY still settles
   // `ready` — leaving it pending would park every queued open forever, and

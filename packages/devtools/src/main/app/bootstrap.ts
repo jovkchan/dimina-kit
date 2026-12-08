@@ -70,6 +70,24 @@ export function suppressInsecureCspWarnings(): void {
 }
 
 /**
+ * 把 Electron / Chromium 的界面语言对齐到系统语言。
+ *
+ * 影响三处，都由 Chromium 的 `--lang` 决定：
+ *   - Electron 菜单里 `role: 'reload'` 这类内置项的文案（读 `zh-CN.pak`）
+ *   - 内嵌 Chrome DevTools 前端的面板名（Elements / Console / Network …）
+ *   - 各类 Chromium 原生对话框
+ *
+ * 跟随系统而不是硬编码中文：英文系统上强行中文会让原生控件与页面文案混搭。
+ * 必须在 `app.whenReady()` 之前调用 —— Chromium 只在启动时读一次。
+ */
+export function setupLocale(): void {
+  if (app.commandLine.getSwitchValue('lang')) return
+  // `app.getLocale()` 在 ready 之前返回系统区域设置（如 `zh-CN` / `en-US`）。
+  const locale = app.getLocale()
+  if (locale) app.commandLine.appendSwitch('lang', locale)
+}
+
+/**
  * Configure Chrome DevTools Protocol remote-debugging-port.
  * Must be called before `app.whenReady()`.
  *

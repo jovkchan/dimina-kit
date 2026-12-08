@@ -1,4 +1,4 @@
-/**
+﻿/**
  * useDevice against the @devicekit/devices contract: device selection drives
  * a portrait NativeDeviceInfo push (`setNativeDeviceInfo`),
  * and simPanelWidth tracks the framed (bezel-inclusive) size for the current
@@ -18,6 +18,7 @@ import {
   statusBarHeightFor,
 } from '@devicekit/devices'
 import { frameOuterSize } from '@devicekit/frame'
+import { DEFAULT_SIMULATOR_DEVICE } from '@/shared/lib/default-simulator-device'
 import { computeSimPanelWidth } from '../lib/device-geometry'
 import { useDevice } from './use-device'
 
@@ -28,6 +29,11 @@ const { devicePickerHandlers } = vi.hoisted(() => ({
 vi.mock('@/shared/api', () => ({
   setNativeDeviceInfo: vi.fn(),
   showDevicePicker: vi.fn(),
+  // The toolbar state is pushed by main (device / orientation / zoom changes are
+  // made from either window); these tests drive `useDevice` locally, so the
+  // subscription is a no-op and the sync is inert.
+  onSimulatorToolbarState: vi.fn(() => () => {}),
+  syncSimulatorToolbarState: vi.fn(),
   onDevicePickerSelected: vi.fn((handler: (payload: { deviceName: string }) => void) => {
     devicePickerHandlers.push(handler)
     return () => {
@@ -57,7 +63,7 @@ beforeEach(() => {
 })
 
 describe('useDevice: initial state', () => {
-  it('defaults to DEFAULT_DEVICE in portrait', () => {
+  it('defaults to DEFAULT_DEVICE in landscape (tablet mode)', () => {
     const { result } = renderHook(() => useDevice({ initialDevice: DEFAULT_DEVICE }))
     expect(result.current.device).toBe(DEFAULT_DEVICE)
   })
@@ -76,12 +82,12 @@ describe('useDevice: selecting an Android device', () => {
     expect(payload).toMatchObject({
       device: DEVICE_NAMES.Pixel_8,
       platform: 'android',
-      orientation: 'portrait',
-      screenWidth: 412,
-      screenHeight: pixel8.screen.height,
+      orientation: 'landscape',
+      screenWidth: pixel8.screen.height,
+      screenHeight: pixel8.screen.width,
       pixelRatio: pixel8.pixelRatio,
-      statusBarHeight: statusBarHeightFor(pixel8, 'portrait'),
-      safeAreaInsets: safeAreaInsetsFor(pixel8, 'portrait'),
+      statusBarHeight: statusBarHeightFor(pixel8, 'landscape'),
+      safeAreaInsets: safeAreaInsetsFor(pixel8, 'landscape'),
     })
     expect(payload).not.toHaveProperty('notchType')
     expect(payload.brand).not.toBe('Apple')
@@ -89,14 +95,14 @@ describe('useDevice: selecting an Android device', () => {
 })
 
 describe('useDevice: selecting an unknown device name', () => {
-  it('falls back to DEFAULT_DEVICE', () => {
+  it('falls back to the kit default device', () => {
     const { result } = renderHook(() => useDevice({ initialDevice: DEFAULT_DEVICE }))
 
     act(() => {
       result.current.handleDeviceChange('Definitely Not A Real Phone')
     })
 
-    expect(result.current.device).toBe(DEFAULT_DEVICE)
+    expect(result.current.device).toBe(DEFAULT_SIMULATOR_DEVICE)
   })
 })
 
@@ -109,7 +115,7 @@ describe('useDevice: simPanelWidth follows the framed (bezel-inclusive) size', (
       result.current.handleDeviceChange(DEVICE_NAMES.Pixel_8)
     })
 
-    expect(result.current.simPanelWidth).toBe(computeSimPanelWidth(frameOuterSize(pixel8Profile, 'portrait').width))
+    expect(result.current.simPanelWidth).toBe(computeSimPanelWidth(frameOuterSize(pixel8Profile, 'landscape').width))
   })
 
 })
@@ -143,7 +149,7 @@ describe('useDevice: the device-picker overlay', () => {
     expect(lastPayload()).toMatchObject({
       device: DEVICE_NAMES.Pixel_8,
       platform: 'android',
-      orientation: 'portrait',
+      orientation: 'landscape',
     })
   })
 

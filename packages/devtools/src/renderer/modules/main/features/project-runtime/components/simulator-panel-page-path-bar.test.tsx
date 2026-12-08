@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SimulatorPanel page-path bar: shows the visible page's FULL route — path
  * plus query (`pages/detail/detail?id=42`) — exactly like WeChat DevTools'
  * simulator status bar, so a page's params are visible without opening the
@@ -31,6 +31,10 @@ function panel(currentPage: string) {
     device: findDevice(DEVICE_NAMES.iPhone_15)!,
     zoom: 100,
     onOpenDevicePicker: () => {},
+    orientation: 'landscape',
+    onOrientationChange: () => {},
+    detached: false,
+    onToggleDetached: () => {},
     onZoomChange: () => {},
     compileStatus: { status: 'ready', message: '' },
     currentPage,

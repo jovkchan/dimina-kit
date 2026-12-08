@@ -9,12 +9,26 @@
  * URL query, and the `window.__WB_*` probe/status surface the harness and the
  * main process drive over CDP / executeJavaScript.
  */
-import { bootWorkbench } from './boot'
 import { diskMirrorSource } from './workspace/disk-workspace-source'
 import { walAuditSource } from './workspace/wal-audit'
 import type { WalAuditDegradation, WalAuditSurface } from './workspace/wal-audit'
 import type { CustomFileTypes } from './file-type-associations'
 import { HOST_BASE_URL } from './host-base-url.js'
+
+/**
+ * 中文语言包必须在 `./boot` 的任何模块求值之前加载。
+ *
+ * `registerLocalization` 只在 VS Code 的 NLS 尚未初始化时生效；而 `./boot`
+ * 静态 import 了 `vscode/localExtensionHost` 与各 service override，这些模块
+ * 一求值就会把 NLS 定死成英文。所以这里用**动态** import：先加载语言包，
+ * 再加载 boot —— 静态 import 会被提升到模块顶部，顺序无法保证。
+ *
+ * 跟随系统：只有中文系统才加载，英文系统保持原样。
+ */
+async function loadLocale(): Promise<void> {
+  if (typeof navigator === 'undefined' || !/^zh/i.test(navigator.language)) return
+  await import('@codingame/monaco-vscode-language-pack-zh-hans')
+}
 
 declare global {
   interface Window {
@@ -128,6 +142,10 @@ async function applyDiskChangeToEditor(rel: string, content: Uint8Array | null):
 }
 
 async function boot(): Promise<void> {
+  // 语言包先于 boot 加载 —— 见 loadLocale 的说明。
+  await loadLocale()
+  const { bootWorkbench } = await import('./boot')
+
   const container = document.getElementById('workbench')!
   // This window's slice of the shared COI host — see host-base-url.ts.
   const fsBaseUrl = HOST_BASE_URL

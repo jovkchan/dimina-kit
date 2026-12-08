@@ -1,0 +1,15 @@
+<view class="page {{metrics.orientation}}">
+  <view class="masthead">
+    <text class="kicker">{{kicker}}</text>
+    <text class="title">{{title}}</text>
+    <text class="summary">{{metrics.screenWidth}} × {{metrics.screenHeight}} · {{metrics.orientationLabel}}</text>
+    <text class="hint">window {{metrics.windowWidth}} × {{metrics.windowHeight}} · {{metrics.layout}}</text>
+  </view>
+
+  <view class="cards">
+    <view class="card" wx:for="{{cards}}" wx:key="label">
+      <text class="card-label">{{item.label}}</text>
+      <text class="card-value">{{item.hint}}</text>
+    </view>
+  </view>
+</view>

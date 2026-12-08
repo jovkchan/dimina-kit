@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Contract: SimulatorPanel gains a `runtimeStatus: SessionRuntimeStatusPayload
  * | null` prop (main pushes it via onSessionRuntimeStatus — see
  * use-session-runtime-status.test.tsx). When the compile machine says
@@ -54,6 +54,10 @@ function panel(
     device: DEVICE,
     zoom: 100,
     onOpenDevicePicker: () => {},
+    orientation: 'landscape',
+    onOrientationChange: () => {},
+    detached: false,
+    onToggleDetached: () => {},
     onZoomChange: () => {},
     compileStatus,
     currentPage: 'pages/index/index',

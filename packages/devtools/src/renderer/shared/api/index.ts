@@ -6,6 +6,7 @@
  */
 
 export * from './app-api'
+export * from './auth-api'
 export * from './project-api'
 export * from './view-api'
 export * from './settings-api'

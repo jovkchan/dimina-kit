@@ -15,6 +15,10 @@ vi.mock('@/shared/api', () => ({
   setNativeDeviceInfo: vi.fn(),
   showDevicePicker: vi.fn(),
   onDevicePickerSelected: vi.fn(() => () => {}),
+  // Toolbar state arrives as a main-process push (either window can change it);
+  // these tests drive `useDevice` directly.
+  onSimulatorToolbarState: vi.fn(() => () => {}),
+  syncSimulatorToolbarState: vi.fn(),
 }))
 
 import { useDevice } from './use-device'

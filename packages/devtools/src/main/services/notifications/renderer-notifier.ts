@@ -3,10 +3,12 @@ import type { CompileModeChange } from '../workspace/compile-mode-store.js'
 import {
   ProjectChannel,
   SessionChannel,
+  SimulatorChannel,
   WindowChannel,
   WorkbenchSettingsChannel,
   EditorChannel,
   type EditorOpenFilePayload,
+  type SimulatorToolbarState,
 } from '../../../shared/ipc-channels.js'
 import {
   SettingsChannel,
@@ -154,6 +156,13 @@ export interface RendererNotifier {
    */
   hostSidebarCategorySelected(category: ProjectType): void
   /**
+   * 模拟器独立窗口状态变化（弹出 / 收回 / 用户关掉独立窗口）。
+   * 渲染层据此复位工具栏按钮，而不是乐观更新。
+   */
+  simulatorDetachedChanged(detached: boolean): void
+  /** 模拟器工具栏状态变化（设备 / 方向 / 缩放），推给两个窗口。 */
+  simulatorToolbarStateChanged(state: SimulatorToolbarState): void
+  /**
    * Ask the main renderer's Monaco editor to open a project file at a position.
    * Drives the "click a console file link → open in editor" pipeline.
    */
@@ -207,7 +216,15 @@ export interface RendererNotifier {
  */
 export interface NotifierContext {
   windows: { readonly mainWindow: BrowserWindow }
-  views: { getSettingsWebContents(): WebContents | null }
+  views: {
+    getSettingsWebContents(): WebContents | null
+    /**
+     * The detached simulator window's renderer, when that window is open.
+     * Optional so narrow test contexts stay valid; the real context always
+     * provides it.
+     */
+    getSimulatorWindowWebContents?(): WebContents | null
+  }
 }
 
 /** Safely resolve a WebContents, skipping destroyed / missing targets. */
@@ -225,6 +242,19 @@ export function createRendererNotifier(ctx: NotifierContext): RendererNotifier {
   function sendToMain(channel: string, ...args: unknown[]): void {
     if (ctx.windows.mainWindow.isDestroyed()) return
     const wc = liveWebContents(ctx.windows.mainWindow.webContents)
+    if (!wc) return
+    wc.send(channel, ...args)
+  }
+
+  /**
+   * The simulator may be shown in its own window, which renders the SAME
+   * `SimulatorPanel` (toolbar + page-path bar) from its own renderer. State
+   * pushes that drive those controls must reach both windows or the detached
+   * toolbar silently snaps back to stale values (a select whose controlled
+   * value never changes looks like "the click does nothing").
+   */
+  function sendToSimulatorWindow(channel: string, ...args: unknown[]): void {
+    const wc = liveWebContents(ctx.views.getSimulatorWindowWebContents?.() ?? null)
     if (!wc) return
     wc.send(channel, ...args)
   }
@@ -262,6 +292,14 @@ export function createRendererNotifier(ctx: NotifierContext): RendererNotifier {
     },
     hostSidebarCategorySelected(category) {
       sendToMain(ViewChannel.HostSidebarCategorySelected, category)
+    },
+    simulatorDetachedChanged(detached) {
+      sendToMain(SimulatorChannel.DetachedChanged, detached)
+      sendToSimulatorWindow(SimulatorChannel.DetachedChanged, detached)
+    },
+    simulatorToolbarStateChanged(state) {
+      sendToMain(SimulatorChannel.ToolbarStateChanged, state)
+      sendToSimulatorWindow(SimulatorChannel.ToolbarStateChanged, state)
     },
     editorOpenFile(payload) {
       sendToMain(EditorChannel.OpenFile, payload)

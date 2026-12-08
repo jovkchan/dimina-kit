@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export type SimulatorAlignment = 'left' | 'right'
 /** Where the debug/devtools region sits relative to editor + simulator. */
 export type DevtoolsPosition = 'inEditor' | 'belowSimulator' | 'rightOfSimulator'
+/**
+ * Where the debug region sits relative to the EDITOR while the simulator lives
+ * in its own window (the dock then holds only editor + debug panels).
+ */
+export type EditorDevtoolsPosition = 'belowEditor' | 'rightOfEditor' | 'leftOfEditor'
 
 export interface LayoutState {
   /**
@@ -20,12 +25,15 @@ export interface LayoutState {
    */
   simulatorAlignment: SimulatorAlignment
   devtoolsPosition: DevtoolsPosition
+  /** Debug-region position relative to the editor while the simulator is detached. */
+  editorDevtoolsPosition: EditorDevtoolsPosition
 }
 
 export const DEFAULT_LAYOUT_STATE: LayoutState = {
   dockTree: null,
   simulatorAlignment: 'left',
   devtoolsPosition: 'inEditor',
+  editorDevtoolsPosition: 'belowEditor',
 }
 
 /**
@@ -81,6 +89,10 @@ function sanitize(parsed: Partial<LayoutState>): LayoutState {
       parsed.devtoolsPosition === 'belowSimulator' || parsed.devtoolsPosition === 'rightOfSimulator'
         ? parsed.devtoolsPosition
         : 'inEditor',
+    editorDevtoolsPosition:
+      parsed.editorDevtoolsPosition === 'rightOfEditor' || parsed.editorDevtoolsPosition === 'leftOfEditor'
+        ? parsed.editorDevtoolsPosition
+        : 'belowEditor',
   }
 }
 
@@ -152,6 +164,7 @@ export interface LayoutStoreApi {
   setDockTree: (serialized: string | null) => void
   setSimulatorAlignment: (alignment: SimulatorAlignment) => void
   setDevtoolsPosition: (position: DevtoolsPosition) => void
+  setEditorDevtoolsPosition: (position: EditorDevtoolsPosition) => void
 }
 
 /**
@@ -192,10 +205,15 @@ export function useLayoutStore(projectPath: string | null | undefined): LayoutSt
     setState((prev) => (prev.devtoolsPosition === position ? prev : { ...prev, devtoolsPosition: position }))
   }, [])
 
+  const setEditorDevtoolsPosition = useCallback((position: EditorDevtoolsPosition) => {
+    setState((prev) => (prev.editorDevtoolsPosition === position ? prev : { ...prev, editorDevtoolsPosition: position }))
+  }, [])
+
   return {
     state,
     setDockTree,
     setSimulatorAlignment,
     setDevtoolsPosition,
+    setEditorDevtoolsPosition,
   }
 }

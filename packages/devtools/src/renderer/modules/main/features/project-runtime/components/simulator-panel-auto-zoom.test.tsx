@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Guards SimulatorPanel's auto-fit zoom: when 'auto' is selected, the zoom
  * percent published to the placement publisher is derived from the
  * device-region box measured by the EXISTING placement anchor (no new
@@ -56,6 +56,10 @@ function panelElement(zoom: ZoomSetting, device: typeof DEVICE = DEVICE) {
         device={device}
         zoom={zoom}
         onOpenDevicePicker={() => {}}
+        orientation="landscape"
+        onOrientationChange={() => {}}
+        detached={false}
+        onToggleDetached={() => {}}
         onZoomChange={() => {}}
         compileStatus={{ status: 'ready', message: '' }}
         currentPage="pages/index/index"
@@ -94,7 +98,7 @@ describe('SimulatorPanel: auto-fit zoom', () => {
 
     bind.opts.publish({
       visible: true,
-      bounds: { x: 0, y: 0, width: DEVICE.screen.width, height: DEVICE.screen.height },
+      bounds: { x: 0, y: 0, width: DEVICE.screen.height, height: DEVICE.screen.width },
     })
 
     // The DeviceShell desk contributes 24px padding on both sides and the
@@ -117,7 +121,7 @@ describe('SimulatorPanel: auto-fit zoom', () => {
     // The desk frame leaves a 42% whole-percent fit for a half-size region.
     bind.opts.publish({
       visible: true,
-      bounds: { x: 0, y: 0, width: DEVICE.screen.width / 2, height: DEVICE.screen.height / 2 },
+      bounds: { x: 0, y: 0, width: DEVICE.screen.height / 2, height: DEVICE.screen.width / 2 },
     })
 
     expect(lastZoom()).toBe(42)
@@ -129,14 +133,14 @@ describe('SimulatorPanel: auto-fit zoom', () => {
 
     bind.opts.publish({
       visible: true,
-      bounds: { x: 0, y: 0, width: DEVICE.screen.width / 2, height: DEVICE.screen.height / 2 },
+      bounds: { x: 0, y: 0, width: DEVICE.screen.height / 2, height: DEVICE.screen.width / 2 },
     })
     expect(lastZoom()).toBe(42)
 
     // Panel widened — the SAME publish callback (no new observer) re-derives.
     bind.opts.publish({
       visible: true,
-      bounds: { x: 0, y: 0, width: DEVICE.screen.width, height: DEVICE.screen.height },
+      bounds: { x: 0, y: 0, width: DEVICE.screen.height, height: DEVICE.screen.width },
     })
     expect(lastZoom()).toBe(85)
   })
@@ -158,7 +162,7 @@ describe('SimulatorPanel: auto-fit zoom', () => {
     const bind = anchorCalls[0]!
     bind.opts.publish({
       visible: true,
-      bounds: { x: 0, y: 0, width: DEVICE.screen.width / 2, height: DEVICE.screen.height / 2 },
+      bounds: { x: 0, y: 0, width: DEVICE.screen.height / 2, height: DEVICE.screen.width / 2 },
     })
     expect(lastZoom()).toBe(42)
 
@@ -178,7 +182,7 @@ describe('SimulatorPanel: auto-fit zoom', () => {
 
     bind.opts.publish({
       visible: true,
-      bounds: { x: 0, y: 0, width: DEVICE.screen.width / 2, height: DEVICE.screen.height / 2 },
+      bounds: { x: 0, y: 0, width: DEVICE.screen.height / 2, height: DEVICE.screen.width / 2 },
     })
     expect(lastZoom()).toBe(42)
 
@@ -193,7 +197,7 @@ describe('SimulatorPanel: auto-fit zoom', () => {
     // The original device plus its desk frame fits this box at 85%.
     bind.opts.publish({
       visible: true,
-      bounds: { x: 0, y: 0, width: DEVICE.screen.width, height: DEVICE.screen.height },
+      bounds: { x: 0, y: 0, width: DEVICE.screen.height, height: DEVICE.screen.width },
     })
     expect(lastZoom()).toBe(85)
 
@@ -205,6 +209,10 @@ describe('SimulatorPanel: auto-fit zoom', () => {
           device={BIGGER_DEVICE}
           zoom={AUTO_ZOOM}
           onOpenDevicePicker={() => {}}
+          orientation="landscape"
+          onOrientationChange={() => {}}
+          detached={false}
+          onToggleDetached={() => {}}
           onZoomChange={() => {}}
           compileStatus={{ status: 'ready', message: '' }}
           currentPage="pages/index/index"
@@ -215,7 +223,7 @@ describe('SimulatorPanel: auto-fit zoom', () => {
     )
     bind.opts.publish({
       visible: true,
-      bounds: { x: 0, y: 0, width: DEVICE.screen.width, height: DEVICE.screen.height },
+      bounds: { x: 0, y: 0, width: DEVICE.screen.height, height: DEVICE.screen.width },
     })
     expect(lastZoom()).toBe(46)
   })

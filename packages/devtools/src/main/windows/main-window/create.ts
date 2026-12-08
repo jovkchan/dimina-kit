@@ -1,5 +1,6 @@
 import { app, BrowserWindow, View, WebContentsView } from 'electron'
 import path from 'path'
+import { DEFAULT_APP_NAME } from '../../../shared/brand.js'
 import { mainPreloadPath } from '../../utils/paths.js'
 import { themeBg } from '../../utils/theme.js'
 import { applyNavigationHardening } from '../navigation-hardening.js'
@@ -45,7 +46,7 @@ export function createMainWindow(opts: WindowOptions): BrowserWindow {
     height: opts.height ?? 980,
     minWidth: opts.minWidth ?? 1000,
     minHeight: opts.minHeight ?? 600,
-    title: opts.title ?? 'Dimina DevTools',
+    title: opts.title ?? DEFAULT_APP_NAME,
     show: false,
     backgroundColor: themeBg(),
     webPreferences: {

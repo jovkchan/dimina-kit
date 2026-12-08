@@ -53,7 +53,11 @@ const updateChecker = app.isPackaged && !app.getVersion().includes('-dev.')
 // promise. A bare call would let a boot failure escape as an unhandledRejection
 // (no diagnostics, can be swallowed). Surface it via a structured failure exit:
 // log the cause and exit non-zero (per workbench-model.md fire-and-forget rule).
-launch({ updateChecker }).catch((err: unknown) => {
+launch({
+  updateChecker,
+  // DEV 直连 jcgo 主服务；PROD 换成网关地址（如 https://api.example.com/japi）。
+  authBaseUrl: process.env.DIMINA_AUTH_BASE_URL ?? 'http://localhost:8085',
+}).catch((err: unknown) => {
   console.error('[devtools] fatal: launch() failed during boot', err)
   app.exit(1)
 })

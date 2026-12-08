@@ -1,7 +1,9 @@
 /**
- * Contract: the two built-in template directories ship inside the
- * package at `<devtools>/templates/{blank,taro-todo}/` and `BUILTIN_TEMPLATES`
- * exposes them with absolute `source.path` values that point at those dirs.
+ * Contract: the built-in template directories ship inside the package at
+ * `<devtools>/templates/{tablet-landscape,blank,taro-todo}/` and
+ * `BUILTIN_TEMPLATES` exposes them with absolute `source.path` values that
+ * point at those dirs. The tablet landscape template comes first so it is the
+ * default selection in the new-project dialog.
  *
  * Bugs caught:
  *  - A refactor that moves templates/ but forgets to update the catalog
@@ -11,6 +13,8 @@
  *    sitemap/project.config + pages/index) means scaffolded projects can't
  *    be opened by the simulator.
  *  - `taro-todo` not copied at all means picking it from the dialog ENOENTs.
+ *  - The tablet landscape template losing its `pageOrientation` declaration
+ *    would ship a starter that cannot request landscape in WeChat.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -18,15 +22,39 @@ import path from 'node:path'
 import { BUILTIN_TEMPLATES } from './builtin-templates.js'
 
 describe('BUILTIN_TEMPLATES', () => {
-  it("exposes the 'blank' and 'taro-todo' templates with absolute, existing source.path values", () => {
+  it('exposes all three templates with absolute, existing source.path values', () => {
     const ids = BUILTIN_TEMPLATES.map((t) => t.id)
-    expect(ids).toContain('blank')
-    expect(ids).toContain('taro-todo')
+    expect(ids).toEqual(['tablet-landscape', 'blank', 'taro-todo'])
     for (const t of BUILTIN_TEMPLATES) {
       expect(t.source).toBeDefined()
       expect(path.isAbsolute(t.source!.path)).toBe(true)
       expect(fs.existsSync(t.source!.path)).toBe(true)
     }
+  })
+
+  it("the 'tablet-landscape' template ships a landscape-ready mini-program file set", () => {
+    const template = BUILTIN_TEMPLATES.find((t) => t.id === 'tablet-landscape')!
+    const dir = template.source!.path
+    expect(fs.existsSync(path.join(dir, 'app.json'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'app.js'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'app.wxss'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'project.config.json'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'sitemap.json'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'pages', 'index', 'index.js'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'pages', 'index', 'index.wxml'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'pages', 'index', 'index.wxss'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'pages', 'index', 'index.json'))).toBe(true)
+
+    const appJson = JSON.parse(
+      fs.readFileSync(path.join(dir, 'app.json'), 'utf-8'),
+    ) as { pages?: string[]; window?: { pageOrientation?: string } }
+    expect(appJson.pages).toContain('pages/index/index')
+    expect(appJson.window?.pageOrientation).toBe('landscape')
+
+    const pageJson = JSON.parse(
+      fs.readFileSync(path.join(dir, 'pages', 'index', 'index.json'), 'utf-8'),
+    ) as { pageOrientation?: string }
+    expect(pageJson.pageOrientation).toBe('landscape')
   })
 
   it("the 'blank' template ships the canonical mini-program file set", () => {

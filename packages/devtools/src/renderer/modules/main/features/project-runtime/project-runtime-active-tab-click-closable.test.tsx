@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Devtools "click an already-active tab to close it" contract, scoped to the
  * host wiring in `project-runtime.tsx`.
  *
@@ -47,6 +47,8 @@ vi.mock('@/shared/api', () => ({
   publishPlacementSnapshot: api.publishPlacementSnapshot,
   onHostToolbarHeightChanged: api.onHostToolbarHeightChanged,
   getHostToolbarHeight: api.getHostToolbarHeight,
+  onSimulatorDetachedChanged: () => () => {},
+  setSimulatorDetached: () => Promise.resolve(true),
 }))
 
 // ── Controller mock: no refresh assertions needed here, just wiring. ────────

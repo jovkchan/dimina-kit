@@ -2,6 +2,7 @@ import React from 'react'
 import { ChevronDown, RotateCcw, Settings } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { StatusDot } from '@/shared/components/status-dot'
+import { UserAvatar, useAuthUser } from '@/shared/components/user-avatar'
 import { useOverlayTooltip } from '@/shared/lib/use-overlay-tooltip'
 import { HEADER_H } from '@/shared/constants'
 import { prepareTooltip, setSettingsVisible } from '@/shared/api'
@@ -36,6 +37,8 @@ interface ProjectToolbarProps {
   layout: LayoutStoreApi
   /** Current device width — seeds a reopened simulator's fixed-px column. */
   simPanelWidth: number
+  /** 模拟器已弹出到独立窗口：布局开关改为围绕编辑器，且模拟器相关开关停用。 */
+  simDetached?: boolean
 }
 
 /**
@@ -69,6 +72,7 @@ export function ProjectToolbar({
   dockRegistry,
   layout,
   simPanelWidth,
+  simDetached = false,
 }: ProjectToolbarProps) {
   React.useEffect(() => {
     prepareTooltip()
@@ -76,6 +80,7 @@ export function ProjectToolbar({
 
   const relaunchTooltip = useOverlayTooltip('重新编译')
   const settingsTooltip = useOverlayTooltip('设置')
+  const user = useAuthUser()
   return (
     <div className="flex flex-col shrink-0">
       <div
@@ -141,17 +146,34 @@ export function ProjectToolbar({
             (<DockView>) owns arrangement (drag a tab to re-dock; × to hide);
             these restore the one-click show/hide affordance — hiding closes the
             panel out of the tree, showing re-inserts it at its default position. */}
-        <LayoutVisibilityToggles model={dockModel} registry={dockRegistry} simPanelWidth={simPanelWidth} />
+        <LayoutVisibilityToggles
+          model={dockModel}
+          registry={dockRegistry}
+          simPanelWidth={simPanelWidth}
+          simDetached={simDetached}
+        />
+
+        {/* Simulator left/right alignment only means something while the
+            simulator is in THIS window's dock. While it is detached the preset
+            axis switches to the editor, and a simulator-relative rebuild would
+            re-insert an empty placeholder. */}
+        {!simDetached && (
+          <>
+            <ToolbarDivider />
+            <LayoutAlignmentToggle model={dockModel} layout={layout} simPanelWidth={simPanelWidth} />
+          </>
+        )}
 
         <ToolbarDivider />
 
-        {/* Simulator left/right alignment. */}
-        <LayoutAlignmentToggle model={dockModel} layout={layout} simPanelWidth={simPanelWidth} />
-
-        <ToolbarDivider />
-
-        {/* Devtools/debug region position presets (in-editor / below / right). */}
-        <LayoutDevtoolsPositionToggles model={dockModel} layout={layout} simPanelWidth={simPanelWidth} />
+        {/* Devtools/debug region position presets. Simulator-relative while it is
+            docked; editor-relative while it is detached. */}
+        <LayoutDevtoolsPositionToggles
+          model={dockModel}
+          layout={layout}
+          simPanelWidth={simPanelWidth}
+          simDetached={simDetached}
+        />
 
         <ToolbarDivider />
 
@@ -171,6 +193,18 @@ export function ProjectToolbar({
         >
           <Settings className="size-3.5" />
         </Button>
+
+        {/* 当前登录用户。与项目列表侧边栏底部是同一个账号（主进程单例），
+            这里只做展示，不提供退出入口 —— 退出属于应用级操作，留在列表窗口。 */}
+        {user && (
+          <div
+            className="ml-1 flex items-center"
+            title={`${user.nickName || user.userName}`}
+            aria-label={`当前用户 ${user.nickName || user.userName}`}
+          >
+            <UserAvatar user={user} size={24} />
+          </div>
+        )}
       </div>
     </div>
   )

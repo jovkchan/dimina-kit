@@ -1,5 +1,6 @@
 import { BrowserWindow, nativeImage } from 'electron'
 import path from 'path'
+import { DEFAULT_APP_NAME } from '../../shared/brand.js'
 import type { WorkbenchAppConfig } from '../../shared/types.js'
 import { defaultPreloadPath } from '../utils/paths.js'
 import { createMainWindow } from '../windows/main-window/index.js'
@@ -126,7 +127,7 @@ export function createLauncherWindow(opts: CreateProjectWindowOptions): ProjectW
   return createWindowWithContext(
     opts,
     'entries/main/index.html',
-    opts.config.appName ?? 'Dimina DevTools',
+    opts.config.appName ?? DEFAULT_APP_NAME,
     opts.config.window?.autoShow,
   )
 }
@@ -143,7 +144,7 @@ export function createWorkbenchWindow(
   return createWindowWithContext(
     opts,
     'entries/workbench/index.html',
-    project.name || opts.config.appName || 'Dimina DevTools',
+    project.name || opts.config.appName || DEFAULT_APP_NAME,
     // Always hidden: `workbench-window.ts`'s reveal gate is the sole place
     // that ever shows a project window, once BOTH `setupProjectWindow` has
     // resolved and the renderer's own `ready-to-show` has fired. Passing

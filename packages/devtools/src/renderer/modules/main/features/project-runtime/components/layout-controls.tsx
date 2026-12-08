@@ -4,8 +4,13 @@ import { Button } from '@/shared/components/ui/button'
 import { useOverlayTooltip } from '@/shared/lib/use-overlay-tooltip'
 import { closePanel, closePanelForUser } from '@dimina-kit/electron-deck/layout'
 import type { LayoutModel, PanelRegistry } from '@dimina-kit/electron-deck/layout'
-import { buildPresetDockTree, DEFAULT_DEBUG_PANELS, listPanelVisibility, reopenPanel } from '../layout/dock-layout'
-import type { DevtoolsPosition, LayoutStoreApi, SimulatorAlignment } from '../controllers/use-layout-store'
+import { buildEditorPresetDockTree, buildPresetDockTree, DEFAULT_DEBUG_PANELS, listPanelVisibility, reopenPanel } from '../layout/dock-layout'
+import type {
+  DevtoolsPosition,
+  EditorDevtoolsPosition,
+  LayoutStoreApi,
+  SimulatorAlignment,
+} from '../controllers/use-layout-store'
 
 /** The five built-in debug panels managed by the single "调试器" toggle —
  * shared with the restore-time heal so both read one set. */
@@ -16,6 +21,8 @@ interface LayoutControlsProps {
   registry: PanelRegistry
   /** Current device width — seeds a reopened simulator's fixed-px column. */
   simPanelWidth: number
+  /** 模拟器已弹出到独立窗口：主窗口的布局不再围绕模拟器。 */
+  simDetached?: boolean
 }
 
 /**
@@ -53,7 +60,7 @@ interface LayoutControlsProps {
  * (VIEW_LAYER.tooltip, above even settings/popover), the same placement
  * mechanism that already keeps those two above the simulator/editor.
  */
-export function LayoutVisibilityToggles({ model, registry, simPanelWidth }: LayoutControlsProps) {
+export function LayoutVisibilityToggles({ model, registry, simPanelWidth, simDetached = false }: LayoutControlsProps) {
   // Re-render on every model emission so the toggles track live visibility (a
   // tab × close, a drag, or another toggle).
   const [, force] = useState(0)
@@ -95,9 +102,12 @@ export function LayoutVisibilityToggles({ model, registry, simPanelWidth }: Layo
     <div className="flex items-center gap-0.5" role="group" aria-label="面板可见性">
       <ToggleButton
         active={simulatorVisible}
-        disabled={simulatorVisible && visibleRegions === 1}
+        // While detached there is nothing to show here: the simulator WCV is
+        // hosted by the other window, so reopening the panel would only paint an
+        // empty placeholder. Come back via the detached window's 收回 button.
+        disabled={simDetached || (simulatorVisible && visibleRegions === 1)}
         onClick={() => toggleSingle('simulator', simulatorVisible)}
-        label={simulatorVisible ? '隐藏模拟器' : '显示模拟器'}
+        label={simDetached ? '模拟器已在独立窗口中' : simulatorVisible ? '隐藏模拟器' : '显示模拟器'}
         testId="layout-toolbar-toggle-simulator"
         icon={<Smartphone className="size-3.5" />}
       />
@@ -158,12 +168,48 @@ export function LayoutAlignmentToggle({ model, layout, simPanelWidth }: PresetCo
 }
 
 /**
- * Three-button radio for the devtools/debug region position preset
- * (inEditor / belowSimulator / rightOfSimulator). Clicking applies a full preset
- * rebuild (the current alignment × the chosen position) and records it for the
- * highlight.
+ * Three-button radio for the debug region's position preset.
+ *
+ * While the simulator is DOCKED the presets are relative to the simulator
+ * (inEditor / belowSimulator / rightOfSimulator). While it is DETACHED the dock
+ * holds only the editor + debug panels, so the axis switches to the EDITOR
+ * (belowEditor / rightOfEditor / leftOfEditor) — the simulator-relative presets
+ * would re-insert a simulator group that no WCV paints (an empty placeholder in
+ * the main window). Both sets apply a full preset rebuild and record the pick
+ * for the highlight.
  */
-export function LayoutDevtoolsPositionToggles({ model, layout, simPanelWidth }: PresetControlsProps) {
+export function LayoutDevtoolsPositionToggles({
+  model,
+  layout,
+  simPanelWidth,
+  simDetached = false,
+}: PresetControlsProps & { simDetached?: boolean }) {
+  if (simDetached) {
+    const { editorDevtoolsPosition } = layout.state
+    const editorPresets: { id: EditorDevtoolsPosition; label: string }[] = [
+      { id: 'belowEditor', label: '调试器在编辑器下方' },
+      { id: 'rightOfEditor', label: '调试器在编辑器右侧' },
+      { id: 'leftOfEditor', label: '调试器在编辑器左侧' },
+    ]
+    return (
+      <div className="flex items-center gap-0.5" role="group" aria-label="调试器位置（相对编辑器）">
+        {editorPresets.map((p) => (
+          <ToggleButton
+            key={p.id}
+            active={editorDevtoolsPosition === p.id}
+            onClick={() => {
+              layout.setEditorDevtoolsPosition(p.id)
+              model.apply(() => buildEditorPresetDockTree(p.id))
+            }}
+            label={p.label}
+            testId={`layout-toolbar-devtools-${p.id}`}
+            icon={<EditorDevtoolsPositionIcon variant={p.id} />}
+          />
+        ))}
+      </div>
+    )
+  }
+
   const { simulatorAlignment, devtoolsPosition } = layout.state
   function apply(position: DevtoolsPosition) {
     layout.setDevtoolsPosition(position)
@@ -223,9 +269,41 @@ function ToggleButton({
   )
 }
 
-/** 24×24-grid miniatures of the three devtools-position presets (the devtools
- * sub-region is the filled block), drawn in lucide's stroke convention so
- * they sit consistently alongside the imported icons in this toolbar. */
+/** 24×24-grid miniatures of the three EDITOR-relative presets (the debug
+ * region is the filled block), used while the simulator is detached. Same
+ * stroke convention as the simulator-relative icons above. */
+function EditorDevtoolsPositionIcon({ variant }: { variant: EditorDevtoolsPosition }) {
+  if (variant === 'belowEditor') {
+    return (
+      <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <line x1="3" y1="15" x2="21" y2="15" />
+        <rect x="3" y="15" width="18" height="6" fill="currentColor" stroke="none" />
+      </svg>
+    )
+  }
+  if (variant === 'leftOfEditor') {
+    return (
+      <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <line x1="12" y1="3" x2="12" y2="21" />
+        <rect x="3" y="3" width="9" height="18" fill="currentColor" stroke="none" />
+      </svg>
+    )
+  }
+  return (
+    <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <line x1="12" y1="3" x2="12" y2="21" />
+      <rect x="12" y="3" width="9" height="18" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+/** 24×24-grid miniatures of the three simulator-relative devtools-position
+ * presets (the devtools sub-region is the filled block), drawn in lucide's
+ * stroke convention so they sit consistently alongside the imported icons in
+ * this toolbar. */
 function DevtoolsPositionIcon({ variant }: { variant: DevtoolsPosition }) {
   if (variant === 'inEditor') {
     return (

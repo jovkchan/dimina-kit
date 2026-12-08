@@ -1,12 +1,12 @@
 import type { WebContents } from 'electron'
-import { WebContentsView, webContents as electronWebContents } from 'electron'
+import { app, WebContentsView, webContents as electronWebContents } from 'electron'
 import {
   buildDevtoolsProjectSourceLinksScript,
   decodeOpenInEditorUrl,
   projectSourceContextFromServiceHostUrl,
 } from '../../../shared/open-in-editor.js'
 import type { RenderEvent, ServiceHostReadyEvent } from '../../ipc/bridge-router.js'
-import { buildCustomizeTabsScript, buildDevtoolsSoftMenuScript } from './devtools-tabs.js'
+import { buildCustomizeTabsScript, buildDevtoolsLocaleScript, buildDevtoolsSoftMenuScript } from './devtools-tabs.js'
 import { buildInternalLogHideScript } from './console-filter.js'
 import { buildClearConsoleFilterScript } from './clear-console-filter.js'
 import { whenFrontendBootstrapped } from './frontend-bootstrap-gate.js'
@@ -198,6 +198,11 @@ export function createDevtoolsHost(
       const inject = (): void => {
         if (devtoolsWc.isDestroyed()) return
         try {
+          // 中文系统：先把 DevTools 前端的语言偏好写成 zh-CN。必须在面板
+          // 注册之前注入 —— 前端只在启动时读一次 language 偏好。
+          if (/^zh/i.test(app.getLocale())) {
+            void devtoolsWc.executeJavaScript(buildDevtoolsLocaleScript('zh-CN')).catch(() => {})
+          }
           void devtoolsWc.executeJavaScript(buildCustomizeTabsScript()).catch(() => {})
         } catch { /* wc torn down mid-call */ }
       }

@@ -92,6 +92,7 @@ export default defineConfig({
         'automator-compat.spec.ts',
         'automator-label-semantics.spec.ts',
         'console-filter-live.spec.ts',
+        'detached-simulator-toolbar.spec.ts',
         'dialog-zorder.spec.ts',
         'dock-consolidation-smoke.spec.ts',
         'dock-devtools-position-preset.spec.ts',

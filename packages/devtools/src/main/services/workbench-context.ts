@@ -5,6 +5,7 @@ import {
   type RuntimeEvents,
 } from '@dimina-kit/electron-runtime/main/runtime-context'
 import type { CompilationAdapter, CustomFileTypes, WorkbenchConfig } from '../../shared/types.js'
+import { DEFAULT_APP_NAME } from '../../shared/brand.js'
 import type { BridgeRouterHandle } from '../ipc/bridge-router.js'
 import type { ConsoleForwarder } from './console-forward/index.js'
 import type { DiagnosticsBus } from './diagnostics/index.js'
@@ -379,7 +380,7 @@ export function createWorkbenchContext(opts: CreateContextOptions): WorkbenchCon
     rendererDir: opts.rendererDir,
     apiNamespaces: opts.apiNamespaces ?? [],
     fileTypes: opts.fileTypes ?? {},
-    appName: opts.appName ?? 'Dimina DevTools',
+    appName: opts.appName ?? DEFAULT_APP_NAME,
     brandingProvider: opts.brandingProvider,
   } as WorkbenchContext
 

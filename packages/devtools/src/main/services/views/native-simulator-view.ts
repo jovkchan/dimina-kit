@@ -1,7 +1,8 @@
 import type { IpcMainEvent, WebContents } from 'electron'
-import { ipcMain, nativeTheme, shell, WebContentsView, webContents } from 'electron'
+import { BrowserWindow, ipcMain, nativeTheme, shell, WebContentsView, webContents } from 'electron'
 import { cjsSiblingPreloadPath } from '../../utils/paths.js'
 import { simDeskBg } from '../../utils/theme.js'
+import { createSimulatorWindow, SIMULATOR_TOOLBAR_H } from '../../windows/simulator-window/index.js'
 import { handleWindowOpenExternal } from '../../windows/navigation-hardening.js'
 import { SimulatorCustomApiBridgeChannel } from '../../../shared/ipc-channels.js'
 import * as layout from '../layout/index.js'
@@ -21,6 +22,7 @@ import type { DevtoolsHost } from './native-simulator-devtools-host.js'
 import type { OverlayPanelsView } from './overlay-panels-view.js'
 import type { PlacementReconciler } from './placement-reconciler.js'
 import type { ViewManagerContext } from './view-manager.js'
+import type { SimulatorToolbarState } from '../../../shared/ipc-channels.js'
 
 /**
  * NATIVE-HOST ONLY. The native simulator is a top-level WebContentsView (the
@@ -43,6 +45,39 @@ export interface NativeSimulatorView {
   getSimulatorWebContentsId(): number | null
   getSimulatorWebContents(): WebContents | null
   getSimulatorProjectPath(): string | null
+  /**
+   * 把模拟器弹出到独立窗口 / 收回主窗口。
+   *
+   * 只换父窗口，不重建 WebContents —— 页面栈、表单、滚动位置全部保留。
+   * 返回 false 表示当前没有可搬的模拟器视图。
+   */
+  setSimulatorDetached(detached: boolean): boolean
+  /** 模拟器当前是否在独立窗口里。 */
+  isSimulatorDetached(): boolean
+  /** 独立窗口的工具栏状态（设备 / 方向 / 缩放）。 */
+  getSimulatorToolbarState(): SimulatorToolbarState
+  /** 独立窗口工具栏改方向。 */
+  setSimulatorOrientation(orientation: 'portrait' | 'landscape'): void
+  /** 独立窗口工具栏改缩放。 */
+  setSimulatorZoom(zoom: number | 'auto'): void
+  /** 主窗口工具栏同步过来的状态（设备 / 方向 / 缩放变化时调用）。 */
+  syncSimulatorToolbarState(patch: Partial<SimulatorToolbarState>): void
+  /** 模拟器独立窗口里设备区的矩形（独立窗口自己的坐标系）。`zoomPercent` 是该窗口
+   * 自己算出的缩放百分比（自适应缩放要按独立窗口的设备区尺寸推导）。 */
+  setSimulatorDetachedBounds(
+    bounds: { x: number; y: number; width: number; height: number },
+    zoomPercent?: number,
+  ): void
+  /** 当前可见页路由（`pagePath?k=v`）。独立窗口的路径栏打开时先读一次。 */
+  getSimulatorCurrentRoute(): string
+  /** 记录最新路由（simulator-current-page 服务每次推送前调用）。 */
+  setSimulatorCurrentRoute(route: string): void
+  /** 模拟器独立窗口的 webContents id（未打开时为 null）。 */
+  getSimulatorWindowWebContentsId(): number | null
+  /** 模拟器独立窗口本身（未打开时为 null）。 */
+  getSimulatorWindow(): BrowserWindow | null
+  /** 模拟器独立窗口的渲染进程（未打开时为 null）。 */
+  getSimulatorWindowWebContents(): WebContents | null
 }
 
 export function createNativeSimulatorView(
@@ -77,6 +112,25 @@ export function createNativeSimulatorView(
   // scale in `did-attach-webview`. Defaults to 1 (100%).
   let currentZoomFactor = 1
   let simulatorWebContentsId: number | null = null
+  // 当前可见页路由。主窗口的路径栏由渲染层自己从启动 URL 播种，独立窗口没有
+  // 启动 URL，所以这里留一份最新值给它打开时读（否则路径栏要等下一次导航才出现）。
+  let simulatorCurrentRoute = ''
+  // 模拟器独立窗口。null = 模拟器在主窗口里（默认）。
+  let simulatorWindow: BrowserWindow | null = null
+  // 独立窗口工具栏的状态。主进程是唯一权威 —— 两个窗口的工具栏都读它，
+  // 所以不会各持一份互相覆盖。
+  let toolbarState: SimulatorToolbarState = {
+    deviceName: '',
+    orientation: 'landscape',
+    zoom: 85,
+  }
+
+  // 独立窗口里最后一次量到的设备区矩形（独立窗口自己的坐标系）。
+  // 重建 view 后要靠它把新 view 复位 —— 面板只会在几何变化时再推一次，不能
+  // 指望它在新 view 出现后立刻重发。
+  let detachedBounds: layout.Bounds | null = null
+  // 当前被托管在独立窗口里的 view 实例。只有实例变化时才需要重新 rehome。
+  let detachedHostedView: WebContentsView | null = null
 
   // simulator zoom rides in `extra`: setBounds also drives the WCV zoomFactor and
   // propagates it to nested render-host guests.
@@ -125,6 +179,8 @@ export function createNativeSimulatorView(
     reconciler.destroyView(VIEW_ID.simulator, view)
     nativeSimulatorView = null
     nativeSimulatorShellReady = false
+    // 旧实例已经销毁：托管账本清空，但 `detachedBounds` 留着给重建后的新 view 复位。
+    detachedHostedView = null
     reconciler.reconcileNow()
   }
 
@@ -398,6 +454,9 @@ export function createNativeSimulatorView(
     // simulator (gated hidden while its WCV was absent) and the latest desired
     // placement attaches + sizes it. Until the next snapshot it stays unadded.
     reconciler.reconcileNow()
+    // 独立期间主窗口的 reconcile 会跳过这个 view（由独立窗口接管），所以重建后的
+    // 新 view 不会被上面那次 reconcile 收养 —— 由主进程自己挂回独立窗口。
+    if (reconciler.isDetachedView(VIEW_ID.simulator)) hostSimulatorDetached()
 
     // Native-host page code (console.log / wx.request / Sources) runs in the
     // hidden SERVICE HOST window, not this DeviceShell host nor the render-host
@@ -407,6 +466,194 @@ export function createNativeSimulatorView(
     // render-guest highlight chain, which targets the active render guest.)
     devtoolsHost.attach()
     return ready
+  }
+
+  /**
+   * 关掉独立窗口（如果有）。幂等。
+   *
+   * 关窗前先把模拟器搬回主窗口 —— 否则窗口销毁会连带销毁它的 contentView，
+   * 模拟器的 WebContents 就没了。搬回后主窗口的 reconcile 会重新挂载它。
+   */
+  function closeSimulatorWindow(): void {
+    const win = simulatorWindow
+    if (!win) return
+    simulatorWindow = null
+    detachedBounds = null
+    detachedHostedView = null
+    reconciler.setDetachedView(VIEW_ID.simulator, false)
+    if (win.isDestroyed()) return
+    // 先搬回主窗口，再销毁窗口。
+    const view = nativeSimulatorView
+    if (view && !view.webContents.isDestroyed()) {
+      reconciler.rehomeView(VIEW_ID.simulator, ctx.windows.mainWindow)
+    }
+    try { win.destroy() } catch { /* already gone */ }
+    reconciler.reconcileNow()
+  }
+
+  /** 独立窗口里「工具栏以下整个内容区」的矩形（面板还没量出设备区时的兜底）。 */
+  function detachedFillBounds(win: BrowserWindow): layout.Bounds {
+    const b = win.getContentBounds()
+    return { x: 0, y: SIMULATOR_TOOLBAR_H, width: b.width, height: Math.max(0, b.height - SIMULATOR_TOOLBAR_H) }
+  }
+
+  /** 用「工具栏以下的整个内容区」铺模拟器。 */
+  function fillSimulatorDetachedWindow(): void {
+    const view = nativeSimulatorView
+    const win = simulatorWindow
+    if (!view || view.webContents.isDestroyed()) return
+    if (!win || win.isDestroyed()) return
+    try {
+      view.setBounds(detachedFillBounds(win))
+    } catch { /* gone */ }
+  }
+
+  /**
+   * 把当前的模拟器 view 挂进独立窗口并复位 bounds。
+   *
+   * 独立期间主窗口的 reconcile 会跳过模拟器（它被那个窗口接管），所以**任何
+   * 新建的 view**——重新编译 / 热重载重建 DeviceShell——都不会被任何窗口收养，
+   * 表现为「编译成功后独立窗口里一片空白」。托管状态与最后一次量到的矩形都由
+   * 主进程记住：新 view 一出现就补挂并复位，不依赖渲染层再推一次。
+   */
+  function hostSimulatorDetached(): boolean {
+    const view = nativeSimulatorView
+    const win = simulatorWindow
+    if (!view || view.webContents.isDestroyed()) return false
+    if (!win || win.isDestroyed()) return false
+    if (!reconciler.rehomeView(VIEW_ID.simulator, win)) return false
+    detachedHostedView = view
+    if (detachedBounds) applyNativeSimulatorBounds(view, detachedBounds, currentZoomFactor * 100)
+    else fillSimulatorDetachedWindow()
+    return true
+  }
+
+  /**
+   * 模拟器弹出到独立窗口 / 收回主窗口。
+   *
+   * 关键：只换父窗口，不重建 WebContents。所以页面栈、表单状态、滚动位置
+   * 全部保留 —— 这是「独立窗口」相对「重新打开一个模拟器」的核心价值。
+   *
+   * 独立期间该 view 被标记为 detached，主窗口的 placement 快照不再覆盖它
+   * （否则渲染层每帧推送的主窗口坐标会把独立窗口里的布局冲掉）。
+   */
+  function setSimulatorDetached(detached: boolean): boolean {
+    const view = nativeSimulatorView
+    if (!view || view.webContents.isDestroyed()) return false
+
+    if (detached) {
+      if (simulatorWindow && !simulatorWindow.isDestroyed()) {
+        simulatorWindow.focus()
+        return true
+      }
+      const win = createSimulatorWindow(ctx.windows.mainWindow, ctx.rendererDir)
+      simulatorWindow = win
+      // 新窗口：上一次会话的矩形不再适用，等面板重新量。
+      detachedBounds = null
+      // 先标记接管，再搬 —— 中间任何一次 reconcile 都不会把它拉回主窗口。
+      reconciler.setDetachedView(VIEW_ID.simulator, true)
+      if (!reconciler.rehomeView(VIEW_ID.simulator, win)) {
+        reconciler.setDetachedView(VIEW_ID.simulator, false)
+        simulatorWindow = null
+        try { win.destroy() } catch { /* ignore */ }
+        return false
+      }
+      detachedHostedView = view
+      // 独立窗口里模拟器铺满工具栏以下的内容区 —— 面板自己会量出设备区矩形
+      // 并通过 `SetDetachedBounds` 发回来，这里只给一个初始值避免首帧空白。
+      // 必须让出工具栏高度：窗口自己的页面（工具栏 + 路径栏）绘制在
+      // contentView 之下，view 铺满整个窗口会把它整个盖住。
+      fillSimulatorDetachedWindow()
+      // 工具栏页面加载完再铺一次 —— 首帧时 contentBounds 可能还没稳定。
+      win.webContents.once('did-finish-load', fillSimulatorDetachedWindow)
+      // 模拟器搬走后，主窗口剩下的 view（editor / console）必须重新按 order
+      // 挂载一次：`removeChildView` 只摘掉了模拟器，但 console 是走另一条
+      // 通道挂的、不在 order 账本里，它的 z-order 会停在模拟器原来的位置，
+      // 表现为「编辑器被调试面板盖住」。reconcile 会按 order 重新 addChildView。
+      reconciler.reconcileNow()
+      // 监听器读的是「当前 view」，重建后的新 view 也照样跟着窗口尺寸走。
+      win.on('resize', fillSimulatorDetachedWindow)
+      win.on('maximize', fillSimulatorDetachedWindow)
+      win.on('unmaximize', fillSimulatorDetachedWindow)
+      win.on('enter-full-screen', fillSimulatorDetachedWindow)
+      win.on('leave-full-screen', fillSimulatorDetachedWindow)
+      // 窗口关闭（用户点 ×）时把模拟器搬回主窗口，而不是让模拟器跟着消失。
+      win.once('closed', () => {
+        win.removeListener('resize', fillSimulatorDetachedWindow)
+        win.removeListener('maximize', fillSimulatorDetachedWindow)
+        win.removeListener('unmaximize', fillSimulatorDetachedWindow)
+        win.removeListener('enter-full-screen', fillSimulatorDetachedWindow)
+        win.removeListener('leave-full-screen', fillSimulatorDetachedWindow)
+        if (simulatorWindow === win) simulatorWindow = null
+        detachedBounds = null
+        detachedHostedView = null
+        const v = nativeSimulatorView
+        if (v && !v.webContents.isDestroyed()) {
+          reconciler.setDetachedView(VIEW_ID.simulator, false)
+          reconciler.rehomeView(VIEW_ID.simulator, ctx.windows.mainWindow)
+          reconciler.reconcileNow()
+        }
+        ctx.notify.simulatorDetachedChanged(false)
+      })
+      return true
+    }
+
+    // 收回主窗口。
+    if (!simulatorWindow) {
+      reconciler.setDetachedView(VIEW_ID.simulator, false)
+      return true
+    }
+    const win = simulatorWindow
+    simulatorWindow = null
+    detachedBounds = null
+    detachedHostedView = null
+    reconciler.setDetachedView(VIEW_ID.simulator, false)
+    if (!reconciler.rehomeView(VIEW_ID.simulator, ctx.windows.mainWindow)) return false
+    if (!win.isDestroyed()) {
+      try { win.destroy() } catch { /* ignore */ }
+    }
+    // 主窗口的 placement 快照会重新给出 bounds。
+    reconciler.reconcileNow()
+    return true
+  }
+
+  /** 工具栏状态变化时推给两个窗口（主窗口 + 独立窗口）。 */
+  function broadcastToolbarState(): void {
+    ctx.notify.simulatorToolbarStateChanged(toolbarState)
+  }
+
+  function syncSimulatorToolbarState(patch: Partial<SimulatorToolbarState>): void {
+    toolbarState = { ...toolbarState, ...patch }
+    broadcastToolbarState()
+  }
+
+  function setSimulatorOrientation(orientation: 'portrait' | 'landscape'): void {
+    syncSimulatorToolbarState({ orientation })
+  }
+
+  function setSimulatorZoom(zoom: number | 'auto'): void {
+    syncSimulatorToolbarState({ zoom: zoom as SimulatorToolbarState['zoom'] })
+  }
+
+  /**
+   * 独立窗口里设备区的矩形。
+   *
+   * 独立期间模拟器不参与主窗口的 reconcile，所以它的 bounds（以及缩放）由独立
+   * 窗口的渲染层直接给出（那个窗口自己的坐标系），这里原样应用。缩放必须一起
+   * 应用：主窗口那条 carry `extra.zoom` 的 reconcile 路径在独立期间被跳过，
+   * 只设 bounds 会让工具栏上的缩放选择毫无效果。
+   */
+  function setSimulatorDetachedBounds(
+    bounds: { x: number; y: number; width: number; height: number },
+    zoomPercent?: number,
+  ): void {
+    const view = nativeSimulatorView
+    if (!view || view.webContents.isDestroyed()) return
+    if (!simulatorWindow || simulatorWindow.isDestroyed()) return
+    detachedBounds = { ...bounds }
+    // 重建过的 view（重新编译 / 热重载）还没有宿主，先补挂再复位。
+    if (detachedHostedView !== view && !hostSimulatorDetached()) return
+    applyNativeSimulatorBounds(view, bounds, zoomPercent ?? currentZoomFactor * 100)
   }
 
   function softReloadNativeSimulator(simulatorUrl: string): boolean {
@@ -436,6 +683,8 @@ export function createNativeSimulatorView(
     settleNativeSimulatorReady = null
     devtoolsHost.stopFollowing()
     detachNativeCustomApiBridge()
+    // 独立窗口随模拟器一起关掉 —— 否则会留下一个空窗口。
+    closeSimulatorWindow()
     // Stop Elements forwarding (detaches only the debugger sessions IT attached;
     // safe-area's sessions are untouched). Idempotent — the host 'destroyed'
     // handler may have already run.
@@ -478,5 +727,22 @@ export function createNativeSimulatorView(
       return wc && !wc.isDestroyed() ? wc : null
     },
     getSimulatorProjectPath: () => nativeSimulatorProjectPath,
+    setSimulatorDetached,
+    isSimulatorDetached: () => simulatorWindow !== null && !simulatorWindow.isDestroyed(),
+    getSimulatorToolbarState: () => toolbarState,
+    setSimulatorOrientation,
+    setSimulatorZoom,
+    syncSimulatorToolbarState,
+    setSimulatorDetachedBounds,
+    getSimulatorCurrentRoute: () => simulatorCurrentRoute,
+    setSimulatorCurrentRoute: (route) => { simulatorCurrentRoute = route },
+    getSimulatorWindowWebContentsId: () =>
+      simulatorWindow && !simulatorWindow.isDestroyed() ? simulatorWindow.webContents.id : null,
+    getSimulatorWindow: () => (simulatorWindow && !simulatorWindow.isDestroyed() ? simulatorWindow : null),
+    getSimulatorWindowWebContents: () => {
+      if (!simulatorWindow || simulatorWindow.isDestroyed()) return null
+      const wc = simulatorWindow.webContents
+      return wc.isDestroyed() ? null : wc
+    },
   }
 }

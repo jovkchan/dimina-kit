@@ -7,7 +7,7 @@ import type { MenuContext } from '../../shared/types.js'
 export function installAppMenu(ctx: MenuContext): void {
   const template: MenuItemConstructorOptions[] = [
     {
-      label: 'Dimina DevTools',
+      label: ctx.appName,
       submenu: [
         {
           label: '开发工具设置',

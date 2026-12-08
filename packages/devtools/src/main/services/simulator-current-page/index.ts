@@ -24,6 +24,10 @@ import { DisposableRegistry, type Disposable } from '@dimina-kit/electron-deck/m
 
 export interface SimulatorCurrentPageOptions {
   bridge: BridgeRouterHandle
+  /** 额外接收路由推送的 webContents（模拟器独立窗口）。 */
+  extraTargets?: () => WebContents[]
+  /** 每次路由更新时同步给调用方（主进程缓存，供独立窗口打开时读取）。 */
+  onRoute?: (route: string) => void
 }
 
 export function setupSimulatorCurrentPage(host: WebContents, options: SimulatorCurrentPageOptions): Disposable {
@@ -35,13 +39,20 @@ export function setupSimulatorCurrentPage(host: WebContents, options: SimulatorC
   // update is the first post-boot navigation.
   const off = options.bridge.onRenderEvent((ev) => {
     if (ev.kind !== 'activePage' || !ev.pagePath) return
-    if (host.isDestroyed()) return
     // Bridge queries are `Record<string, unknown>` (they may hold numbers from
     // the URL); the route format wants strings. encodePageSpec re-encodes with
     // `?k=v&…` so the renderer can decode it back into { pagePath, query }.
     const query: Record<string, string> = {}
     for (const [k, v] of Object.entries(ev.query ?? {})) query[k] = String(v)
-    host.send(SimulatorChannel.CurrentPage, encodePageSpec({ pagePath: ev.pagePath, query }))
+    const route = encodePageSpec({ pagePath: ev.pagePath, query })
+    // 主进程留一份最新值：独立窗口的路径栏打开时先读它（否则要等下一次导航）。
+    options.onRoute?.(route)
+    // 主窗口的工具栏 + 独立窗口的路径栏都要收到 —— 两个窗口各有一份
+    // SimulatorPanel，谁在前台都得显示正确的路由。
+    if (!host.isDestroyed()) host.send(SimulatorChannel.CurrentPage, route)
+    options.extraTargets?.().forEach((wc) => {
+      if (!wc.isDestroyed()) wc.send(SimulatorChannel.CurrentPage, route)
+    })
   })
   registry.add(off)
 

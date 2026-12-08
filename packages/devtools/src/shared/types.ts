@@ -90,7 +90,7 @@ export interface CustomFileTypes {
 }
 
 export interface WorkbenchConfig {
-  /** Window title, default 'Dimina DevTools' */
+  /** Window title, default {@link DEFAULT_APP_NAME} */
   appName?: string
   /** Custom file types (e.g. `.qdml`/`.qdss`/`.qds`) recognized by the editor. */
   fileTypes?: CustomFileTypes
@@ -305,6 +305,13 @@ export interface EditorViewConfig {
 export interface WorkbenchAppConfig extends WorkbenchConfig {
   /** Absolute path to the renderer dist directory. Defaults to dimina-devtools' built-in renderer. */
   rendererDir?: string
+  /**
+   * jcgo 后端地址。设置后启动时先显示登录窗口，登录成功才打开项目列表；
+   * 不设置则跳过登录（单机 / 离线使用）。
+   *
+   * DEV 直连 `http://localhost:8085`，PROD 走网关（如 `https://api.example.com/japi`）。
+   */
+  authBaseUrl?: string
   /** Enable or disable built-in IPC module groups. Defaults to all enabled. */
   modules?: Partial<Record<BuiltinModuleId, boolean>>
   /** Window sizing overrides for the project-list window. */

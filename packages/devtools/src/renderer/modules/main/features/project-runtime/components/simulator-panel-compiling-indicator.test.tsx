@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Guards that SimulatorPanel distinguishes first-compile from recompile.
  *
  * On first compile (never yet reached `ready`), a `compiling` status must
@@ -46,6 +46,10 @@ function panel(compileStatus: { status: string; message: string }) {
         device={DEVICE}
         zoom={100}
         onOpenDevicePicker={() => {}}
+        orientation="landscape"
+        onOrientationChange={() => {}}
+        detached={false}
+        onToggleDetached={() => {}}
         onZoomChange={() => {}}
         compileStatus={compileStatus}
         currentPage="pages/index/index"

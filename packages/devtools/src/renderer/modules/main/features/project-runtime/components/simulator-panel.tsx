@@ -7,10 +7,8 @@ import React, {
 } from "react";
 import { Select } from "@/shared/components/ui/select";
 import {
-  createPlacementAnchor,
   type Bounds,
   type Placement,
-  type PlacementAnchorHandle,
 } from "@dimina-kit/view-anchor";
 import { usePlacementPublisher } from '@/shared/placement-publisher-context';
 import { VIEW_ID, VIEW_LAYER } from "../../../../../../shared/view-ids";
@@ -25,6 +23,7 @@ import {
 import { frameOuterSize } from "@devicekit/frame";
 import {
   type DeviceProfile,
+  type Orientation,
 } from "@devicekit/devices";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -33,9 +32,11 @@ import {
   WatcherDeadBar,
   type SimulatorRuntimeStatus,
 } from "./simulator-runtime-banners";
+import { useNativePanelAnchor } from "./use-native-panel-anchor";
 
 interface SimulatorPanelProps {
   device: DeviceProfile;
+  orientation: Orientation;
   zoom: ZoomSetting;
   /** Opens the device-picker overlay. The device list is NOT in this
    * renderer's DOM: the simulator WCV is mounted over this panel and would cut
@@ -43,7 +44,12 @@ interface SimulatorPanelProps {
    * the panel keeps only the trigger and the picked device arrives at the
    * device-state owner (use-device.ts) as an IPC push. */
   onOpenDevicePicker: () => void;
+  onOrientationChange: (orientation: Orientation) => void;
   onZoomChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
+  /** 模拟器当前是否在独立窗口里（按钮状态由主进程推送，非乐观更新）。 */
+  detached: boolean;
+  /** 弹出 / 收回独立窗口。 */
+  onToggleDetached: () => void;
   compileStatus: { status: string; message: string };
   /** Visible page as `pagePath?k=v&…`, shown in the page-path bar with params
    * (WeChat DevTools shows the route the same way). Empty when unknown. */
@@ -90,9 +96,13 @@ function computeAutoZoom(
 
 export function SimulatorPanel({
   device,
+  orientation,
   zoom,
   onOpenDevicePicker,
+  onOrientationChange,
   onZoomChange,
+  detached,
+  onToggleDetached,
   compileStatus,
   currentPage,
   copied,
@@ -110,23 +120,22 @@ export function SimulatorPanel({
   // scrolls it natively when larger than the region. zoom is applied as the
   // WCV's zoomFactor (zoom/100), never as a CSS transform here.
   //
-  // This component is the SOLE simulator-WCV anchor owner. It binds an imperative
-  // `createPlacementAnchor` to the device-region div (NOT the engine-agnostic
-  // `useViewAnchor`). The simulator dock leaf is `minPx`-floored (flexible above
-  // the device width), so dragging an adjacent splitter both SHIFTS and RESIZES
-  // it. `followGeometry: true` opens a windowed RAF geometry sentinel that
-  // re-publishes the live rect (position AND size) frame-by-frame, so the WCV
-  // tracks the column as the user widens it (the DeviceShell inside keeps the
-  // phone at device-logical size and centers it on its gray desk). The WCV is
-  // a main-process child view. Under DOM-panel keepalive (A3) SimulatorPanel is
-  // NOT unmounted when its dock tab deactivates — its slot merely goes
-  // `display:none` — so there is no unmount path to publish hidden on a tab
-  // switch. To collapse the WCV on deactivation it opts into view-anchor's
-  // `guardDisplayNone`: that installs an IntersectionObserver which re-fires on a
-  // `display:none` transition (invisible to ResizeObserver) and turns the
-  // resulting zero-area measure into a `{ visible:false }` publish, which the
-  // `publish` callback below maps to COLLAPSED 0×0 bounds (detaching the WCV).
-  // The true unmount path still publishes hidden + disposes as a safety net.
+  // This component is the SOLE simulator-WCV anchor owner. It binds a placement
+  // anchor to the device-region div (NOT the engine-agnostic `useViewAnchor`)
+  // through `useNativePanelAnchor`. The simulator dock leaf is `minPx`-floored
+  // (flexible above the device width), so dragging an adjacent splitter both
+  // SHIFTS and RESIZES it. `followGeometry: true` opens a windowed RAF geometry
+  // sentinel that re-publishes the live rect (position AND size) frame-by-frame,
+  // so the WCV tracks the column as the user widens it (the DeviceShell inside
+  // keeps the phone at device-logical size and centers it on its gray desk). The
+  // WCV is a main-process child view. Under DOM-panel keepalive (A3)
+  // SimulatorPanel is NOT unmounted when its dock tab deactivates — its slot
+  // merely goes `display:none` — so there is no unmount path to publish hidden
+  // on a tab switch. To collapse the WCV on deactivation it opts into
+  // view-anchor's `guardDisplayNone`: that installs an IntersectionObserver which
+  // re-fires on a `display:none` transition (invisible to ResizeObserver) and
+  // turns the resulting zero-area measure into a `{ visible:false }` publish,
+  // hiding the WCV (its WebContents stays alive).
   //
   // Zoom rides in the publish payload (the `Placement` rect has no zoom field) so
   // main can `setZoomFactor` the WCV; it is kept in a ref so the imperative
@@ -141,9 +150,9 @@ export function SimulatorPanel({
   // `publish` via ref so that callback's identity can stay pinned to
   // `[publisher]` instead of being recreated on every zoom change.
   const zoomModeRef = useRef<ZoomSetting>(zoom);
-  // Device, read live inside `publish` for the same reason.
+  // Device + orientation, read live inside `publish` for the same reason.
   const deviceRef = useRef(device);
-  const anchorHandleRef = useRef<PlacementAnchorHandle | null>(null);
+  const orientationRef = useRef(orientation);
 
   // Whether the simulator has reached 'ready' at least once since mount. The
   // first compile has NOTHING to show behind it, so 'compiling' blanks the
@@ -189,7 +198,7 @@ export function SimulatorPanel({
           mode === AUTO_ZOOM
             ? computeAutoZoom(
                 p.bounds,
-                frameOuterSize(deviceRef.current, "portrait"),
+                frameOuterSize(deviceRef.current, orientationRef.current),
                 zoomRef.current,
               )
             : mode;
@@ -204,39 +213,9 @@ export function SimulatorPanel({
     [publisher],
   );
 
-  // Ref-callback binding the placement anchor to the device-region div. Mirrors
-  // the dock native-slot lifecycle: bind on mount, rebind without a hidden flash
-  // on element swap, publish-hidden-then-dispose on unmount.
-  const anchorRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      const existing = anchorHandleRef.current;
-      if (existing) {
-        if (el) {
-          existing.dispose();
-          anchorHandleRef.current = createPlacementAnchor(el, {
-            visible: true,
-            followGeometry: true,
-            guardDisplayNone: true,
-            publish,
-          });
-        } else {
-          existing.update({ visible: false, publish });
-          existing.dispose();
-          anchorHandleRef.current = null;
-        }
-        return;
-      }
-      if (el) {
-        anchorHandleRef.current = createPlacementAnchor(el, {
-          visible: true,
-          followGeometry: true,
-          guardDisplayNone: true,
-          publish,
-        });
-      }
-    },
-    [publish],
-  );
+  // Anchor lifecycle (create / rebind / hide-on-detach). The hook owns the
+  // "never delete the shared placement entry" invariant — see its JSDoc.
+  const { anchorRef, refresh, pulse } = useNativePanelAnchor(publish);
 
   // Keep the live zoom in the ref BEFORE paint (so a geometry event firing
   // between commit and a passive effect never reads a stale zoom), then force one
@@ -244,10 +223,11 @@ export function SimulatorPanel({
   useLayoutEffect(() => {
     zoomModeRef.current = zoom;
     deviceRef.current = device;
+    orientationRef.current = orientation;
   });
   useLayoutEffect(() => {
-    anchorHandleRef.current?.update({ visible: true, publish });
-  }, [zoom, device, publish]);
+    refresh();
+  }, [zoom, device, orientation, refresh]);
 
   // Follow a pure-translate layout reorder. A dock preset change (simulator
   // left↔right flip, devtools-position move) reorders this panel's slot
@@ -263,18 +243,8 @@ export function SimulatorPanel({
   // never re-fires.
   const layoutEpoch = useDockLayoutEpoch();
   useEffect(() => {
-    anchorHandleRef.current?.pulse(300);
-  }, [layoutEpoch]);
-
-  // Hard-unmount safety: the ref-callback `null` cleanup also disposes, but a
-  // teardown that skips the ref cleanup must not leak a live anchor.
-  useEffect(() => {
-    return () => {
-      anchorHandleRef.current?.dispose();
-      anchorHandleRef.current = null;
-      publisher?.remove(VIEW_ID.simulator);
-    };
-  }, [publisher]);
+    pulse(300);
+  }, [layoutEpoch, pulse]);
 
   return (
     <div className="bg-sim-bg flex flex-col overflow-hidden h-full w-full">
@@ -292,6 +262,15 @@ export function SimulatorPanel({
           {device.name}
         </Button>
         <Select
+          value={orientation}
+          onChange={(e) => onOrientationChange(e.target.value as Orientation)}
+          className="w-[76px] shrink-0"
+          data-testid="orientation-select"
+        >
+          <option value="landscape">横屏</option>
+          <option value="portrait">竖屏</option>
+        </Select>
+        <Select
           value={zoom}
           onChange={onZoomChange}
           className="w-[76px] shrink-0"
@@ -303,6 +282,26 @@ export function SimulatorPanel({
           ))}
           <option value={AUTO_ZOOM}>自适应</option>
         </Select>
+        {/* 独立窗口：把模拟器弹到单独窗口（保留运行状态），再点收回。
+            图标用「弹出」语义，激活态高亮。 */}
+        <button
+          type="button"
+          data-testid="sim-toggle-detached"
+          aria-pressed={detached}
+          title={detached ? '收回模拟器到主窗口' : '在独立窗口中打开模拟器'}
+          onClick={onToggleDetached}
+          className={cn(
+            'shrink-0 flex items-center justify-center w-7 h-7 rounded transition-colors',
+            detached
+              ? 'bg-surface-active text-accent'
+              : 'text-text-secondary hover:bg-surface-3 hover:text-text',
+          )}
+        >
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+            <rect x="1" y="3" width="8" height="7" rx="1.2" stroke="currentColor" strokeWidth="1.1" />
+            <path d="M9 5.5h2.2a.8.8 0 01.8.8v4.4a.8.8 0 01-.8.8H6.8a.8.8 0 01-.8-.8V9" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
+          </svg>
+        </button>
       </div>
 
       {/* Persistent, never covers the device region below (contract: "不遮内容"). */}
@@ -372,6 +371,7 @@ export function SimulatorPanel({
           <span
             className="text-[11px] text-text-dim truncate min-w-0"
             title={currentPage || undefined}
+            data-testid="sim-page-path"
           >
             {currentPage || "—"}
           </span>

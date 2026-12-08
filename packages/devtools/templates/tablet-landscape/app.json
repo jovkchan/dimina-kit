@@ -1,0 +1,12 @@
+{
+  "pages": [
+    "pages/index/index"
+  ],
+  "window": {
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#0b1220",
+    "navigationBarTitleText": "Tablet Landscape",
+    "navigationBarTextStyle": "white",
+    "pageOrientation": "landscape"
+  }
+}

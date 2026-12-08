@@ -1,5 +1,5 @@
 appId: com.dimina.devtools
-productName: Dimina DevTools
+productName: JinYiDC DevTools
 # Skip electron-builder's implicit `npm rebuild` pass: the only native
 # addons in the runtime tree (esbuild, @oxc-parser bindings) ship prebuilt
 # per-platform and never need a rebuild. A preflight guard in the release

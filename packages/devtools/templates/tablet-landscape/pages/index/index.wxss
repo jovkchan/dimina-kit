@@ -1,0 +1,91 @@
+page {
+  background: #0b1220;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  color: #e6edf7;
+}
+
+.page {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 28rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+  color: #e6edf7;
+}
+
+.page.landscape {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.masthead {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10rpx;
+  padding: 28rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(135deg, #1d4ed8, #4338ca);
+}
+
+.page.landscape .masthead {
+  flex: 0 0 280rpx;
+}
+
+.cards {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
+  align-content: start;
+}
+
+.page.portrait .cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.card {
+  box-sizing: border-box;
+  min-height: 132rpx;
+  padding: 24rpx;
+  border-radius: 20rpx;
+  background: #151f36;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8rpx;
+}
+
+.card-label {
+  font-size: 24rpx;
+  color: #93a4c4;
+}
+
+.card-value {
+  font-size: 30rpx;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.kicker {
+  font-size: 20rpx;
+  letter-spacing: 2rpx;
+  color: #bfdbfe;
+}
+
+.title {
+  font-size: 48rpx;
+  font-weight: 700;
+}
+
+.summary {
+  font-size: 26rpx;
+  color: #dbeafe;
+}
+
+.hint {
+  font-size: 22rpx;
+  color: #bfdbfe;
+}

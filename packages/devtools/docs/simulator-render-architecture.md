@@ -191,10 +191,14 @@ div. The simulator's anchor:
   `followGeometry: true` opens a windowed-RAF geometry sentinel that re-publishes
   the moved rect frame-by-frame. The ref-callback binds on mount, rebinds without
   a hidden flash on element swap, and publishes-hidden-then-disposes on unmount.
-- **Unmount = collapse.** When the simulator panel is closed/inactive `<DockView>`
-  unmounts `SimulatorPanel`; the ref-callback `null` cleanup (and a hard-unmount
-  effect) publishes hidden, which main treats as detach-but-keep-alive. So there
-  is no separate "hidden" detach branch.
+- **Unmount = hide, never a table delete.** When the simulator panel is
+  closed/inactive `<DockView>` unmounts `SimulatorPanel`; the ref-callback `null`
+  cleanup publishes `{ visible:false }` and main HIDES the WCV, keeping both the
+  view and its WebContents alive (page stack / form / scroll survive). The
+  panel must NOT remove its entry from the screen's shared placement table: a
+  layout mutation can remount the panel within one commit, and the outgoing
+  instance's passive cleanup would then delete the successor's live placement
+  (blank simulator). `useNativePanelAnchor` owns this invariant.
 - **zoom rides the publish payload** (the `Placement` rect has no zoom field),
   kept in a ref so the imperative publisher always reads the live value; a zoom
   change forces one re-publish so main re-applies `setZoomFactor`.

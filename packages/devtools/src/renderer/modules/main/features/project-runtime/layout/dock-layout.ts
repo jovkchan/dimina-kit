@@ -39,7 +39,7 @@ import type {
   LayoutTree,
   PanelRegistry,
 } from '@dimina-kit/electron-deck/layout'
-import type { DevtoolsPosition, SimulatorAlignment } from '../controllers/use-layout-store'
+import type { DevtoolsPosition, EditorDevtoolsPosition, SimulatorAlignment } from '../controllers/use-layout-store'
 
 /**
  * The top-level split node's id. MUST NOT be the literal string `'root'` —
@@ -223,6 +223,26 @@ export function buildPresetDockTree(
 }
 
 /**
+ * Build the dock tree used while the simulator is DETACHED (its own window).
+ *
+ * Only the editor + the five debug panels are in the tree — the simulator WCV
+ * lives in the other window, so a preset that re-inserted a simulator group
+ * would paint an empty placeholder the user cannot interact with. The position
+ * axes are therefore relative to the EDITOR.
+ */
+export function buildEditorPresetDockTree(position: EditorDevtoolsPosition): LayoutTree {
+  const editor = presetEditorGroup()
+  const debug = presetDebugGroup()
+  const rootFor = (orientation: 'row' | 'column', children: LayoutNode[]): LayoutTree => ({
+    version: 1,
+    root: { kind: 'split', id: DOCK_ROOT_ID, orientation, sizes: [1, 1], children },
+  })
+  if (position === 'rightOfEditor') return rootFor('row', [editor, debug])
+  if (position === 'leftOfEditor') return rootFor('row', [debug, editor])
+  return rootFor('column', [editor, debug])
+}
+
+/**
  * Build the observable model from the persisted (opaque) serialized tree.
  *
  * Fallback-safe: `null`, malformed JSON, a structurally-illegal tree, or a
@@ -230,8 +250,9 @@ export function buildPresetDockTree(
  * `knownPanelIds`) ALL fall back to the default tree at `simPanelWidth`. A tree
  * that round-trips through `parseLayout` AND passes `validateTree` clean
  * against `knownPanelIds` is restored, then reconciled: flexible weights are
- * sanitized and a partially-emptied debug strip is healed back to the full
- * built-in set (see `healMissingDebugPanels`).
+ * sanitized, a partially-emptied debug strip is healed back to the full
+ * built-in set (see `healMissingDebugPanels`), and a missing simulator is
+ * re-inserted (see `healMissingSimulator`).
  */
 export function buildDockModel(
   serialized: string | null,
@@ -258,12 +279,44 @@ function restoreTreeOrDefault(
       // minimum positive value. Px children are untouched. The force-persist of
       // a healed tree lives in `DockableLayout` (it re-serializes the model and
       // overwrites the stale localStorage value when it differs).
-      return healMissingDebugPanels(sanitizeFlexibleWeights(healRootIdCollision(parsed)), simPanelWidth)
+      const healed = healMissingDebugPanels(sanitizeFlexibleWeights(healRootIdCollision(parsed)), simPanelWidth)
+      return healMissingSimulator(healed, simPanelWidth)
     }
   } catch {
     // malformed JSON / structurally-illegal tree — fall through to default.
   }
   return buildDefaultDockTree(simPanelWidth)
+}
+
+/**
+ * Re-insert the simulator when a restored tree has none.
+ *
+ * The simulator is open by default (see `buildDefaultDockTree`); closing it is a
+ * session-scoped "hide", not an arrangement worth restoring, so every launch
+ * starts with it. This also repairs a record written while the simulator was
+ * DETACHED: detaching closes the panel in this window so nothing paints an empty
+ * placeholder, and that projection used to be persisted — a restart then came up
+ * with no simulator at all and no way to tell it apart from a deliberate hide.
+ *
+ * Idempotent (a tree that has the simulator is returned untouched), so the
+ * healed serialization is a fixed point under re-restore.
+ */
+function healMissingSimulator(tree: LayoutTree, simPanelWidth: number): LayoutTree {
+  return reopenPanel(tree, 'simulator', simPanelWidth)
+}
+
+/**
+ * The tree to WRITE to the layout store.
+ *
+ * While the simulator is detached this window's tree is a projection that has
+ * the simulator panel closed (its WCV lives in the other window). Writing that
+ * projection is what let a detach cycle drop the simulator from the persisted
+ * layout, so it is put back here — at the position the return trip uses — before
+ * serializing. `healMissingSimulator` is the matching read-side repair for
+ * records already written that way.
+ */
+export function treeForPersist(tree: LayoutTree, simPanelWidth: number, simDetached: boolean): LayoutTree {
+  return simDetached ? reopenPanel(tree, 'simulator', simPanelWidth) : tree
 }
 
 /**

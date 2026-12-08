@@ -1,4 +1,4 @@
-import { SimulatorChannel, SimulatorCustomApiChannel } from '../../shared/ipc-channels.js'
+import { SimulatorChannel, SimulatorCustomApiChannel, type SimulatorToolbarState } from '../../shared/ipc-channels.js'
 import {
   SimulatorAttachNativeSchema,
   SimulatorCustomApiInvokeSchema,
@@ -29,6 +29,48 @@ export function registerSimulatorIpc(input: IpcInput<SimulatorIpcCtx>): Disposab
     })
     .handleRouted(SimulatorChannel.Detach, (ctx) => {
       ctx.views.detachSimulator()
+    })
+    .handleRouted(SimulatorChannel.SetDetached, (ctx, _e, ...args: unknown[]) => {
+      const detached = args[0] === true
+      const ok = ctx.views.setSimulatorDetached(detached)
+      // 用户点独立窗口的 × 时主进程会自己搬回，那条路径也要让按钮复位，
+      // 所以状态以主进程为准、由它推送，而不是渲染层乐观更新。
+      ctx.notify.simulatorDetachedChanged(ctx.views.isSimulatorDetached())
+      return ok
+    })
+    .handleRouted(SimulatorChannel.GetToolbarState, (ctx) => ctx.views.getSimulatorToolbarState())
+    .handleRouted(SimulatorChannel.GetCurrentPage, (ctx) => ctx.views.getSimulatorCurrentRoute())
+    .handleRouted(SimulatorChannel.SetOrientation, (ctx, _e, ...args: unknown[]) => {
+      const o = args[0]
+      if (o !== 'portrait' && o !== 'landscape') return
+      ctx.views.setSimulatorOrientation(o)
+    })
+    .handleRouted(SimulatorChannel.SetZoom, (ctx, _e, ...args: unknown[]) => {
+      const z = args[0]
+      if (z === 'auto' || typeof z === 'number') ctx.views.setSimulatorZoom(z)
+    })
+    .handleRouted(SimulatorChannel.SyncToolbarState, (ctx, _e, ...args: unknown[]) => {
+      const patch = args[0]
+      if (patch && typeof patch === 'object') {
+        ctx.views.syncSimulatorToolbarState(patch as Partial<SimulatorToolbarState>)
+      }
+    })
+    .handleRouted(SimulatorChannel.SetDetachedBounds, (ctx, _e, ...args: unknown[]) => {
+      const b = args[0] as { x?: unknown; y?: unknown; width?: unknown; height?: unknown; zoom?: unknown } | undefined
+      if (!b) return
+      const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+      // Zoom rides along: the detached window measures its own device region and
+      // derives the (possibly auto-fit) percentage, and the main-window reconcile
+      // path that normally carries `extra.zoom` is skipped while detached.
+      const zoom = typeof b.zoom === 'number' && Number.isFinite(b.zoom) && b.zoom > 0
+        ? Math.min(400, b.zoom)
+        : undefined
+      ctx.views.setSimulatorDetachedBounds({
+        x: num(b.x),
+        y: num(b.y),
+        width: Math.max(0, num(b.width)),
+        height: Math.max(0, num(b.height)),
+      }, zoom)
     })
     .handleRouted(SimulatorChannel.SetDeviceInfo, (ctx, _e, ...args: unknown[]) => {
       const [device] = validate(SimulatorChannel.SetDeviceInfo, SimulatorSetDeviceInfoSchema, args)

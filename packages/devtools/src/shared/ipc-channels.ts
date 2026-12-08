@@ -8,6 +8,18 @@
 
 // ── Simulator (preload → host / renderer ↔ main) ────────────────────────
 
+/**
+ * 独立窗口工具栏的状态（设备 / 方向 / 缩放）。
+ *
+ * `zoom` 用 `number | 'auto'` 而不是 renderer 的 `ZoomSetting`：这个文件是
+ * 跨进程共享的，不能依赖 renderer 层的类型。
+ */
+export interface SimulatorToolbarState {
+  deviceName: string
+  orientation: 'portrait' | 'landscape'
+  zoom: number | 'auto'
+}
+
 export const SimulatorChannel = {
   // Ask main to create the simulator as a top-level WebContentsView (so nested
   // render-host <webview>s can attach). Native-host is the sole runtime.
@@ -33,6 +45,28 @@ export const SimulatorChannel = {
   // page-path bar show params (WeChat DevTools parity) and a recompile restore
   // the current page's params.
   CurrentPage: 'simulator:current-page',
+  // 渲染层读当前路由（独立窗口路径栏刚打开时先拿一次，不能只等下一次导航推送）。
+  GetCurrentPage: 'simulator:get-current-page',
+  // 模拟器弹出到独立窗口 / 收回主窗口。只换父窗口，不重建 WebContents，
+  // 所以页面栈 / 表单 / 滚动位置全部保留。
+  //   invoke(SetDetached, true)  → 弹出
+  //   invoke(SetDetached, false) → 收回
+  // 返回 boolean：是否成功（没有活动模拟器时为 false）。
+  SetDetached: 'simulator:set-detached',
+  // 主进程 → 渲染层推送独立窗口状态（用户点窗口 × 关闭时也要同步按钮）。
+  DetachedChanged: 'simulator:detached-changed',
+  // 独立窗口工具栏：读当前设备 / 方向 / 缩放（主进程是唯一权威）。
+  GetToolbarState: 'simulator:get-toolbar-state',
+  // 独立窗口工具栏 → 主进程：改方向 / 缩放。
+  SetOrientation: 'simulator:set-orientation',
+  SetZoom: 'simulator:set-zoom',
+  // 主进程 → 两个窗口的工具栏推送状态变化。
+  ToolbarStateChanged: 'simulator:toolbar-state-changed',
+  // 主窗口工具栏 → 主进程：同步设备 / 方向 / 缩放。
+  SyncToolbarState: 'simulator:sync-toolbar-state',
+  // 独立窗口 → 主进程：设备区矩形（独立窗口自己的坐标系）。
+  // 独立期间模拟器不参与主窗口的 reconcile，所以它单独走这条通道。
+  SetDetachedBounds: 'simulator:set-detached-bounds',
 } as const
 
 export type {
@@ -307,6 +341,22 @@ export const WindowChannel = {
 
 export const AppChannel = {
   GetBranding: 'app:getBranding',
+} as const
+
+// ── Auth (jcgo 登录) ─────────────────────────────────────────────────────
+//
+// 登录态由主进程单例持有（见 services/auth），两个窗口读同一份。
+//   Login:  渲染层提交账号密码，主进程调 jcgo /login + /getInfo
+//   Logout: 作废服务端会话并清本地缓存
+//   GetSession: 读当前会话（未登录返回 null）
+//   SessionChanged: 主进程 → 所有窗口推送登录态变化
+export const AuthChannel = {
+  Login: 'auth:login',
+  Logout: 'auth:logout',
+  GetSession: 'auth:getSession',
+  /** 上次登录的账号，用于回填登录框。 */
+  GetLastUsername: 'auth:getLastUsername',
+  SessionChanged: 'auth:sessionChanged',
 } as const
 
 // ── miniappSnapshot (unified panel snapshot framework) ───────────────────

@@ -12,6 +12,15 @@ const TEMPLATES_DIR = path.join(devtoolsPackageRoot, 'templates')
 
 export const BUILTIN_TEMPLATES: ProjectTemplate[] = [
   {
+    id: 'tablet-landscape',
+    name: 'Tablet Landscape',
+    description: '平板横屏初始化骨架：宽屏双栏 + 横屏适配',
+    source: {
+      type: 'directory',
+      path: path.join(TEMPLATES_DIR, 'tablet-landscape'),
+    },
+  },
+  {
     id: 'blank',
     name: 'Blank',
     description: '最小骨架：app.* + 一个 index 页面',

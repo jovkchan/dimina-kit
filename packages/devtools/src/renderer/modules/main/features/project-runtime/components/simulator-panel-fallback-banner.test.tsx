@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Contract: SimulatorPanel renders a non-blocking fallback banner
  * `[data-testid="sim-fallback-banner"]` whenever `runtimeStatus.pageFallback`
  * is present AND the session is not in a terminal failure — the developer's
@@ -52,6 +52,10 @@ function panel(runtimeStatus: SessionRuntimeStatusPayload | null) {
     device: DEVICE,
     zoom: 100,
     onOpenDevicePicker: () => {},
+    orientation: 'landscape',
+    onOrientationChange: () => {},
+    detached: false,
+    onToggleDetached: () => {},
     onZoomChange: () => {},
     compileStatus: { status: 'ready', message: '' },
     currentPage: RESOLVED,

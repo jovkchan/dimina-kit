@@ -301,9 +301,10 @@ test.describe('window info follows the selected device', () => {
     )
     await waitSimulatorReady(electronApp)
 
-    // The mini-app booted on the toolbar's default device (iPhone X). Every
-    // test below runs against iPhone 15 selected AFTERWARDS, with no restart —
-    // that is the whole point: the running service must re-read the device.
+    // The mini-app booted on the toolbar's default device (see
+    // `DEFAULT_SIMULATOR_DEVICE`). Every test below runs against iPhone 15
+    // selected AFTERWARDS, with no restart — that is the whole point: the
+    // running service must re-read the device.
     await selectDevice(workbench, DEVICE_NAMES.iPhone_15)
     await waitForFrameDevice(electronApp, DEVICE_NAMES.iPhone_15)
   })
@@ -323,8 +324,9 @@ test.describe('window info follows the selected device', () => {
     expect(
       info,
       'wx.getWindowInfo() must answer with the CURRENTLY selected device; '
-      + 'the spawn-time iPhone X constants (375x812, statusBarHeight 44, no safeArea) mean '
-      + 'the hostEnvUpdate push never reached the running service',
+      + 'the boot-time default device constants left over in hostEnv (whatever '
+      + 'the spawn device was, e.g. Nexus 7\'s 960x600) mean the hostEnvUpdate '
+      + 'push never reached the running service',
     ).toEqual(IPHONE_15_WINDOW_INFO)
   })
 

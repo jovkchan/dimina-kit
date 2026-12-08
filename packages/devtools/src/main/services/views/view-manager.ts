@@ -1,5 +1,5 @@
-import type { WebContents } from 'electron'
-import type { NativeDeviceInfo } from '../../../shared/ipc-channels.js'
+import type { BrowserWindow, WebContents } from 'electron'
+import type { NativeDeviceInfo, SimulatorToolbarState } from '../../../shared/ipc-channels.js'
 // eslint-disable-next-line no-restricted-syntax -- grandfathered(workbench-context): shrink-only
 import { type WorkbenchContext } from '../workbench-context.js'
 import type { PlacementSnapshot } from '@dimina-kit/electron-deck/layout'
@@ -32,6 +32,11 @@ export {
 export interface ViewManagerContext {
   windows: WorkbenchContext['windows']
   rendererDir: string
+  /**
+   * 受信窗口账本（`webContents.id` → 引用计数）。模拟器独立窗口要调 IPC，
+   * 必须登记在这里，否则 sender policy 会拒绝它的每一条 invoke。
+   */
+  trustedWindowSenderIds?: WorkbenchContext['trustedWindowSenderIds']
   /**
    * Per-webContents connection registry. The native-host
    * simulator WebContentsView is acquired here so the registry tracks that
@@ -205,6 +210,31 @@ export interface ViewManager extends Pick<
   getSimulatorWebContents(): WebContents | null
   /** Return the active project path bound to the current native simulator. */
   getSimulatorProjectPath(): string | null
+  /** 模拟器弹出到独立窗口 / 收回主窗口（保留运行状态）。 */
+  setSimulatorDetached(detached: boolean): boolean
+  /** 模拟器当前是否在独立窗口里。 */
+  isSimulatorDetached(): boolean
+  /** 独立窗口工具栏状态（设备 / 方向 / 缩放）。 */
+  getSimulatorToolbarState(): SimulatorToolbarState
+  /** 独立窗口工具栏改方向。 */
+  setSimulatorOrientation(orientation: 'portrait' | 'landscape'): void
+  /** 独立窗口工具栏改缩放。 */
+  setSimulatorZoom(zoom: number | 'auto'): void
+  /** 主窗口工具栏同步状态（设备 / 方向 / 缩放变化时调用）。 */
+  syncSimulatorToolbarState(patch: Partial<SimulatorToolbarState>): void
+  /** 独立窗口里设备区的矩形（独立窗口坐标）+ 该窗口算出的缩放百分比。 */
+  setSimulatorDetachedBounds(
+    bounds: { x: number; y: number; width: number; height: number },
+    zoomPercent?: number,
+  ): void
+  /** 模拟器独立窗口的 webContents id / 窗口 / 渲染进程（未打开时为 null）。 */
+  getSimulatorWindowWebContentsId(): number | null
+  getSimulatorWindow(): BrowserWindow | null
+  getSimulatorWindowWebContents(): WebContents | null
+  /** 当前可见页路由（`pagePath?k=v`）。 */
+  getSimulatorCurrentRoute(): string
+  /** 记录最新路由（simulator-current-page 服务推送前调用）。 */
+  setSimulatorCurrentRoute(route: string): void
   /** Return the settings overlay's WebContents (for renderer-notifier). */
   getSettingsWebContents(): WebContents | null
   /** Return the webContents ID of the settings overlay if alive, else null. */
@@ -360,6 +390,8 @@ export function createViewManager(ctx: ViewManagerContext): ViewManager {
   const hostDialog = createHostDialogView(ctx, reconciler)
   const overlayPanels = createOverlayPanelsView(ctx, reconciler, {
     getHostToolbarHeight: hostToolbar.getHostToolbarHeight,
+    // Lazy thunk: `nativeSimulator` is created below.
+    getSimulatorWindow: () => nativeSimulator.getSimulatorWindow(),
   })
   const nativeSimulator = createNativeSimulatorView(ctx, reconciler, {
     safeArea,
@@ -435,6 +467,18 @@ export function createViewManager(ctx: ViewManagerContext): ViewManager {
     getSimulatorWebContentsId: nativeSimulator.getSimulatorWebContentsId,
     getSimulatorWebContents: nativeSimulator.getSimulatorWebContents,
     getSimulatorProjectPath: nativeSimulator.getSimulatorProjectPath,
+    setSimulatorDetached: nativeSimulator.setSimulatorDetached,
+    isSimulatorDetached: nativeSimulator.isSimulatorDetached,
+    getSimulatorToolbarState: nativeSimulator.getSimulatorToolbarState,
+    setSimulatorOrientation: nativeSimulator.setSimulatorOrientation,
+    setSimulatorZoom: nativeSimulator.setSimulatorZoom,
+    syncSimulatorToolbarState: nativeSimulator.syncSimulatorToolbarState,
+    setSimulatorDetachedBounds: nativeSimulator.setSimulatorDetachedBounds,
+    getSimulatorWindowWebContentsId: nativeSimulator.getSimulatorWindowWebContentsId,
+    getSimulatorWindow: nativeSimulator.getSimulatorWindow,
+    getSimulatorWindowWebContents: nativeSimulator.getSimulatorWindowWebContents,
+    getSimulatorCurrentRoute: nativeSimulator.getSimulatorCurrentRoute,
+    setSimulatorCurrentRoute: nativeSimulator.setSimulatorCurrentRoute,
     getSettingsWebContents: overlayPanels.getSettingsWebContents,
     getSettingsWebContentsId: overlayPanels.getSettingsWebContentsId,
     getPopoverWebContentsId: overlayPanels.getPopoverWebContentsId,

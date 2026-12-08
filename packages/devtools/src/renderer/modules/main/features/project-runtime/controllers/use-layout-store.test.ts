@@ -65,7 +65,7 @@ describe('useLayoutStore — hydration / sanitization', () => {
 
     const { result } = renderHook(() => useLayoutStore(PROJECT_A))
 
-    expect(result.current.state).toEqual({ dockTree: null, simulatorAlignment: 'left', devtoolsPosition: 'inEditor' })
+    expect(result.current.state).toEqual({ dockTree: null, simulatorAlignment: 'left', devtoolsPosition: 'inEditor', editorDevtoolsPosition: 'belowEditor' })
   })
 
   // Regression: a wrong-typed `dockTree` (a number / object instead of the
@@ -76,7 +76,7 @@ describe('useLayoutStore — hydration / sanitization', () => {
 
     const { result } = renderHook(() => useLayoutStore(PROJECT_A))
 
-    expect(result.current.state).toEqual({ dockTree: null, simulatorAlignment: 'left', devtoolsPosition: 'inEditor' })
+    expect(result.current.state).toEqual({ dockTree: null, simulatorAlignment: 'left', devtoolsPosition: 'inEditor', editorDevtoolsPosition: 'belowEditor' })
   })
 
   // Regression: a valid persisted dockTree string must round-trip verbatim —
@@ -87,7 +87,7 @@ describe('useLayoutStore — hydration / sanitization', () => {
 
     const { result } = renderHook(() => useLayoutStore(PROJECT_A))
 
-    expect(result.current.state).toEqual({ ...stored, simulatorAlignment: 'left', devtoolsPosition: 'inEditor' })
+    expect(result.current.state).toEqual({ ...stored, simulatorAlignment: 'left', devtoolsPosition: 'inEditor', editorDevtoolsPosition: 'belowEditor' })
   })
 })
 
@@ -181,6 +181,7 @@ describe('useLayoutStore — per-project isolation', () => {
       dockTree: TREE_A,
       simulatorAlignment: 'left',
       devtoolsPosition: 'inEditor',
+      editorDevtoolsPosition: 'belowEditor',
     })
 
     const { result: reopenedB } = renderHook(() => useLayoutStore(PROJECT_B))
@@ -188,6 +189,7 @@ describe('useLayoutStore — per-project isolation', () => {
       dockTree: TREE_B,
       simulatorAlignment: 'right',
       devtoolsPosition: 'inEditor',
+      editorDevtoolsPosition: 'belowEditor',
     })
   })
 
@@ -204,6 +206,7 @@ describe('useLayoutStore — per-project isolation', () => {
       dockTree: TREE_A,
       simulatorAlignment: 'left',
       devtoolsPosition: 'belowSimulator',
+      editorDevtoolsPosition: 'belowEditor',
     })
 
     act(() => {

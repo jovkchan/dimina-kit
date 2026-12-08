@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { COPY_FEEDBACK_TIMEOUT_MS } from '@/shared/constants'
+import { DEFAULT_APP_NAME } from '../../../../../shared/brand'
 import {
   getBranding,
   onHostToolbarHeightChanged,
   getHostToolbarHeight,
+  onSimulatorDetachedChanged,
   openInternalDevtools,
+  setSimulatorDetached,
 } from '@/shared/api'
 import type { Project } from '@/shared/types'
 import { useProjectRuntimeController } from './controllers/use-project-runtime-controller'
@@ -22,11 +25,12 @@ import { selectedMode } from '../../../../../shared/compile-mode-state'
 import { PlacementPublisherContext, usePlacementPublisher } from '@/shared/placement-publisher-context'
 import { useHostSlotExtent, useScreenPlacementPublisher } from '@/shared/host-slot-hooks'
 import { DockView } from '@dimina-kit/electron-deck/dock-react'
-import { serializeLayout, setConstraint, closePanelForUser } from '@dimina-kit/electron-deck/layout'
-import type { LayoutModel, LayoutNode, PanelRegistry } from '@dimina-kit/electron-deck/layout'
+import { serializeLayout, setConstraint, closePanelForUser, wrapRoot } from '@dimina-kit/electron-deck/layout'
+import type { LayoutModel, LayoutNode, LayoutTree, PanelRegistry } from '@dimina-kit/electron-deck/layout'
 import {
   buildDockModel,
   buildDockRegistry,
+  treeForPersist,
 } from './layout/dock-layout'
 
 // The seven dock panels after splitting the coarse `debug` into five fine ones.
@@ -61,6 +65,10 @@ interface ProjectRuntimeProps {
 export function ProjectRuntime({ project }: ProjectRuntimeProps) {
   const copyTimerRef = useRef<number | null>(null)
   const [copied, setCopied] = useState(false)
+  // 模拟器是否在独立窗口里。状态由主进程推送（用户点独立窗口的 × 也会复位），
+  // 所以这里只订阅、不乐观更新。
+  const [simDetached, setSimDetached] = useState(false)
+  useEffect(() => onSimulatorDetachedChanged(setSimDetached), [])
 
   const controller = useProjectRuntimeController({ projectPath: project.path })
   const { session, device, simulator, panelData, rightPane, popover } = controller
@@ -115,7 +123,7 @@ export function ProjectRuntime({ project }: ProjectRuntimeProps) {
   })
 
   useEffect(() => {
-    let appName = 'Dimina DevTools'
+    let appName = DEFAULT_APP_NAME
     document.title = `${project.name} - ${appName}`
     getBranding()
       .then((result) => {
@@ -190,9 +198,13 @@ export function ProjectRuntime({ project }: ProjectRuntimeProps) {
       return (
         <SimulatorPanel
           device={device.device}
+          orientation={device.orientation}
           zoom={device.zoom}
           onOpenDevicePicker={device.openDevicePicker}
+          onOrientationChange={device.handleOrientationChange}
           onZoomChange={device.handleZoomChange}
+          detached={simDetached}
+          onToggleDetached={() => { void setSimulatorDetached(!simDetached) }}
           compileStatus={session.compileStatus}
           currentPage={simulator.currentRoute}
           copied={copied}
@@ -251,6 +263,7 @@ export function ProjectRuntime({ project }: ProjectRuntimeProps) {
         dockRegistry={dockRegistry}
         layout={layout}
         simPanelWidth={device.simPanelWidth}
+        simDetached={simDetached}
       />
 
       <div className="flex-1 min-h-0 overflow-hidden">
@@ -264,6 +277,7 @@ export function ProjectRuntime({ project }: ProjectRuntimeProps) {
           dockModel={dockModel}
           dockRegistry={dockRegistry}
           simPanelWidth={device.simPanelWidth}
+          simDetached={simDetached}
           renderDomPanel={renderDomPanel}
           onPersistTree={layout.setDockTree}
           persistedTree={layoutState.dockTree ?? null}
@@ -279,6 +293,8 @@ interface DockableLayoutProps {
   dockModel: LayoutModel
   /** The shared panel registry, built + owned by ProjectRuntime. */
   dockRegistry: PanelRegistry
+  /** 模拟器是否已弹出到独立窗口（弹出时关掉主窗口的模拟器面板）。 */
+  simDetached: boolean
   /**
    * Current device pixel width. Re-pins the simulator's fixed-px leaf live on a
    * device change (the picker changes width without a remount — without this the
@@ -383,7 +399,7 @@ function DockDebugTab(
 }
 
 function DockableLayout(props: DockableLayoutProps): ReactNode {
-  const { dockModel, dockRegistry, simPanelWidth, renderDomPanel, onPersistTree, persistedTree } = props
+  const { dockModel, dockRegistry, simPanelWidth, simDetached, renderDomPanel, onPersistTree, persistedTree } = props
 
   // Native CONSOLE overlay (the simulator's Chromium DevTools WebContentsView).
   // Its bounds ride a SEPARATE channel (`publishSimulatorDevtoolsBounds`) from
@@ -486,12 +502,24 @@ function DockableLayout(props: DockableLayoutProps): ReactNode {
   }, [placementPublisher])
 
   // Persist DockView's in-session layout mutations back to the store.
+  //
+  // While the simulator is DETACHED this window's tree is a projection: the
+  // panel is closed here because the WCV lives in the other window. Persisting
+  // the projection verbatim is what made a restart come up with no simulator at
+  // all, so put the simulator back (at the spot `simDetached` unwinding would
+  // use) before writing — the persisted record always keeps it.
+  const persistTree = useCallback(
+    (tree: LayoutTree) => {
+      onPersistTree(serializeLayout(treeForPersist(tree, simPanelWidth, simDetached)))
+    },
+    [onPersistTree, simDetached, simPanelWidth],
+  )
   useEffect(() => {
     const unsub = dockModel.subscribe((snap) => {
-      onPersistTree(serializeLayout(snap.tree))
+      persistTree(snap.tree)
     })
     return unsub
-  }, [dockModel, onPersistTree])
+  }, [dockModel, persistTree])
 
   // Force-persist a HEALED tree on mount. `buildDockModel` runs
   // `sanitizeFlexibleWeights` on the restored tree (lifting a flexible child
@@ -520,6 +548,23 @@ function DockableLayout(props: DockableLayoutProps): ReactNode {
     },
     [dockModel, dockRegistry],
   )
+
+  // 模拟器弹出到独立窗口时，把主窗口的模拟器 dock 面板整个关掉 ——
+  // 留一个空占位只会让人以为还能在这里操作。收回时重新打开。
+  const simPanelClosedRef = useRef(false)
+  useEffect(() => {
+    if (simDetached) {
+      if (!simPanelClosedRef.current) {
+        simPanelClosedRef.current = true
+        dockModel.apply((t) => closePanelForUser(t, 'simulator', dockRegistry))
+      }
+    } else if (simPanelClosedRef.current) {
+      simPanelClosedRef.current = false
+      // 收回：把模拟器列放回「与整个布局并列」的默认位置（wrapRoot 是
+      // 官方为此提供的 API —— 塞进某个单面板的槽位会把它挤成 0 宽）。
+      dockModel.apply((t) => wrapRoot(t, 'simulator', 'row', 'before'))
+    }
+  }, [simDetached, dockModel, dockRegistry])
 
   return (
     <DockView

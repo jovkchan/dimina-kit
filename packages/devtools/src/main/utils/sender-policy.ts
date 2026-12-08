@@ -45,7 +45,6 @@ export function createWorkbenchSenderPolicy(
     return ctx.trustedWindowSenderIds.has(sender.id)
   }
 }
-
 /**
  * The senders this context structurally OWNS: its own main-window renderer,
  * its own settings window and the overlay views mounted inside it. Deliberately
@@ -94,6 +93,12 @@ export function createWorkbenchOwnedSenderCheck(
     // DOM so the simulator WCV can't occlude it.
     const devicePickerViewId = ctx.views.getDevicePickerWebContentsId()
     if (devicePickerViewId != null && sender.id === devicePickerViewId) return true
+
+    // 模拟器独立窗口。它加载的是 devtools 自己的 `entries/simulator-toolbar`
+    // 页面（完整模拟器面板），需要读工具栏状态、改方向 / 缩放、收回模拟器。
+    // 与 settings / popover 同一信任级别 —— 都是 devtools 打包的本地页面。
+    const simulatorWindowId = ctx.views.getSimulatorWindowWebContentsId?.()
+    if (simulatorWindowId != null && sender.id === simulatorWindowId) return true
 
     // The host-toolbar overlay is DELIBERATELY NOT trusted here. The host loads
     // arbitrary content into it, so granting it the global white-list would open

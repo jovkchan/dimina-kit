@@ -271,6 +271,17 @@ export function createWorkbenchView(
     ensureLazy: (desired) => {
       if (desired?.placement.visible && !workbenchView && workbenchUrl && !attachHeld) void attachWorkbench(workbenchUrl)
     },
+    applyBounds: (view, bounds) => {
+      const kids = ctx.windows.mainWindow.contentView.children
+      const info = kids.map((k) => {
+        try {
+          const b = (k as { getBounds?: () => { x: number; y: number; width: number; height: number } }).getBounds?.()
+          return `${k.constructor?.name}(${b ? `${b.x},${b.y},${b.width}x${b.height}` : '?'})`
+        } catch { return k.constructor?.name ?? '?' }
+      }).join(' | ')
+      console.log('[wb-bounds]', JSON.stringify(bounds), 'visible=', view.getVisible?.(), 'kids=', info)
+      view.setBounds(bounds)
+    },
   })
 
   return { attachWorkbench, setWorkbenchSource, detachWorkbench, openFileInWorkbench, holdWorkbenchAttach, cancelWorkbenchAttachHold }

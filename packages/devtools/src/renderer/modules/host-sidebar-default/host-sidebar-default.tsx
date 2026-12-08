@@ -2,11 +2,20 @@ import { useEffect, useState } from 'react'
 import { Smartphone, Gamepad2 } from 'lucide-react'
 import { PROJECT_TYPE_LABEL, type ProjectType } from '@/shared/types'
 import { HOST_SIDEBAR_DEFAULT_WIDTH } from '@/shared/constants'
+import { UserAvatar, initialOf } from '@/shared/components/user-avatar'
 
 const CATEGORIES: Array<{ type: ProjectType; icon: typeof Smartphone }> = [
   { type: 'miniprogram', icon: Smartphone },
   { type: 'minigame', icon: Gamepad2 },
 ]
+
+/** 主进程推来的登录态（只含头像需要的字段）。 */
+interface SidebarUser {
+  userName: string
+  nickName: string
+  avatar: string
+  deptName: string
+}
 
 /**
  * devtools' own default content for the host-sidebar slot: a narrow icon
@@ -23,6 +32,7 @@ const CATEGORIES: Array<{ type: ProjectType; icon: typeof Smartphone }> = [
  */
 export default function HostSidebarDefault() {
   const [selected, setSelected] = useState<ProjectType>('miniprogram')
+  const [user, setUser] = useState<SidebarUser | null>(null)
 
   // Main forces a category switch after importing a project whose detected
   // type doesn't match whatever this rail is currently showing (see
@@ -37,6 +47,11 @@ export default function HostSidebarDefault() {
     setSelected(type)
     window.diminaHostSidebar?.send('project-category-selected', { category: type })
   }
+
+  // 登录态由主进程推送（每次加载重推一次，见 host-sidebar-default.ts）。
+  useEffect(() => window.diminaHostSidebar?.onMessage('auth-session', (payload) => {
+    setUser((payload as SidebarUser | null) ?? null)
+  }), [])
 
   return (
     <div
@@ -64,6 +79,22 @@ export default function HostSidebarDefault() {
           </button>
         ))}
       </div>
+
+      {/* 用户头像固定在底部。点击交给主进程弹原生菜单 —— 侧边栏只有 56px 宽，
+          HTML 弹出层会被 WebContentsView 边界裁掉。 */}
+      {user && (
+        <div className="mt-auto w-full px-2">
+          <button
+            type="button"
+            title={user.nickName || user.userName}
+            aria-label={`当前用户 ${user.nickName || user.userName}`}
+            onClick={() => window.diminaHostSidebar?.send('auth-menu', null)}
+            className="flex w-full items-center justify-center rounded-full p-1 transition-colors hover:bg-surface-3"
+          >
+            <UserAvatar user={user} size={32} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -9,8 +9,8 @@
 import { describe, it, expect } from 'vitest'
 import { validateTree } from '@dimina-kit/electron-deck/layout'
 import type { LayoutNode, LayoutTree } from '@dimina-kit/electron-deck/layout'
-import { buildPresetDockTree } from './dock-layout'
-import type { SimulatorAlignment, DevtoolsPosition } from '../controllers/use-layout-store'
+import { buildPresetDockTree, buildEditorPresetDockTree } from './dock-layout'
+import type { SimulatorAlignment, DevtoolsPosition, EditorDevtoolsPosition } from '../controllers/use-layout-store'
 
 const KNOWN = new Set(['simulator', 'editor', 'wxml', 'appdata', 'storage', 'console', 'compile'])
 const W = 390
@@ -83,6 +83,59 @@ describe('buildPresetDockTree', () => {
       const lead: string[] = []
       collectPanels(tree.root.children[0]!, lead)
       expect(lead).toEqual(['simulator'])
+    }
+  })
+})
+
+/**
+ * While the simulator lives in its own window the dock holds only the editor +
+ * the five debug panels, and the position presets are relative to the EDITOR.
+ * A preset that re-inserted a simulator group would paint an empty placeholder
+ * in this window (the WCV is hosted by the other one) — the exact bug these
+ * tests pin.
+ */
+describe('buildEditorPresetDockTree (simulator detached)', () => {
+  const POSITIONS: EditorDevtoolsPosition[] = ['belowEditor', 'rightOfEditor', 'leftOfEditor']
+
+  for (const position of POSITIONS) {
+    it(`${position}: legal tree, editor + all five debug panels, NO simulator`, () => {
+      const tree = buildEditorPresetDockTree(position)
+      expect(validateTree(tree, KNOWN)).toEqual([])
+
+      const panels: string[] = []
+      collectPanels(tree.root, panels)
+      expect([...panels].sort()).toEqual(
+        ['appdata', 'compile', 'console', 'editor', 'storage', 'wxml'].sort(),
+      )
+      expect(panels.includes('simulator'), 'no simulator placeholder may be re-inserted').toBe(false)
+      expect(simPinnedTo(tree, W), 'no device-width pin without a simulator').toBe(false)
+    })
+  }
+
+  it('belowEditor stacks the debug region under the editor (column, editor first)', () => {
+    const tree = buildEditorPresetDockTree('belowEditor')
+    expect(tree.root.kind).toBe('split')
+    if (tree.root.kind === 'split') {
+      expect(tree.root.orientation).toBe('column')
+      expect(rootChildPanelHead(tree)).toEqual(['editor', 'wxml'])
+    }
+  })
+
+  it('rightOfEditor puts the debug region to the editor\u2019s right (row, editor first)', () => {
+    const tree = buildEditorPresetDockTree('rightOfEditor')
+    expect(tree.root.kind).toBe('split')
+    if (tree.root.kind === 'split') {
+      expect(tree.root.orientation).toBe('row')
+      expect(rootChildPanelHead(tree)).toEqual(['editor', 'wxml'])
+    }
+  })
+
+  it('leftOfEditor puts the debug region to the editor\u2019s left (row, debug first)', () => {
+    const tree = buildEditorPresetDockTree('leftOfEditor')
+    expect(tree.root.kind).toBe('split')
+    if (tree.root.kind === 'split') {
+      expect(tree.root.orientation).toBe('row')
+      expect(rootChildPanelHead(tree)).toEqual(['wxml', 'editor'])
     }
   })
 })

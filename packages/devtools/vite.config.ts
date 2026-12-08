@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import { brandHtmlPlugin } from './brand-html-plugin'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const rendererRoot = resolve(__dirname, 'src/renderer')
@@ -13,7 +14,7 @@ export default defineConfig({
   // Per-entry cache so the renderer and simulator configs don't fight
   // over the same directory and invalidate each other.
   cacheDir: resolve(__dirname, 'node_modules/.vite-cache/renderer'),
-  plugins: [react()],
+  plugins: [react(), brandHtmlPlugin()],
   server: {
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',
@@ -35,6 +36,7 @@ export default defineConfig({
       external: ['electron', 'path', 'fs', 'os', 'url', 'child_process'],
       input: {
         index: resolve(rendererRoot, 'entries/main/index.html'),
+        login: resolve(rendererRoot, 'entries/login/index.html'),
         workbench: resolve(rendererRoot, 'entries/workbench/index.html'),
         popover: resolve(rendererRoot, 'entries/popover/index.html'),
         settings: resolve(rendererRoot, 'entries/settings/index.html'),
@@ -44,6 +46,7 @@ export default defineConfig({
         updateDialog: resolve(rendererRoot, 'entries/update-dialog/index.html'),
         workbenchSettings: resolve(rendererRoot, 'entries/workbench-settings/index.html'),
         hostSidebarDefault: resolve(rendererRoot, 'entries/host-sidebar-default/index.html'),
+        simulatorToolbar: resolve(rendererRoot, 'entries/simulator-toolbar/index.html'),
       },
     },
   },

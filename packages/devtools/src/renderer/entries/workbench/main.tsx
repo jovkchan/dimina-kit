@@ -3,13 +3,14 @@ import ReactDOM from 'react-dom/client'
 import '../../design.css'
 import { ProjectRuntime } from '@/modules/main/features/project-runtime/project-runtime'
 import type { Project } from '@/shared/types'
+import { DEFAULT_APP_NAME } from '../../../shared/brand'
 import { ensurePlacementGenerationSeeded } from '../../shared/renderer-placement-generation'
 
 /** Surface a fatal boot failure without mounting React — see the `.catch()` below. */
 function renderFatalStartupError(err: unknown): void {
   console.error('[devtools] fatal: could not allocate a placement-generation seed before first render', err)
   const root = document.getElementById('root')
-  if (root) root.textContent = 'Dimina DevTools failed to start. Please restart the app.'
+  if (root) root.textContent = `${DEFAULT_APP_NAME} failed to start. Please restart the app.`
 }
 
 /**

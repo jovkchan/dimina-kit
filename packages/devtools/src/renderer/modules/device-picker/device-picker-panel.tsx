@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { DEVICES, DEFAULT_DEVICE, findDevice } from '@devicekit/devices'
+import { DEVICES, findDevice } from '@devicekit/devices'
+import { DEFAULT_SIMULATOR_DEVICE } from '@/shared/lib/default-simulator-device'
 import {
   notifyOverlayReady,
   onDevicePickerInit,
@@ -42,7 +43,7 @@ export default function DevicePickerPanel() {
 
   return (
     <DevicePicker
-      device={findDevice(deviceName) ?? DEFAULT_DEVICE}
+      device={findDevice(deviceName) ?? DEFAULT_SIMULATOR_DEVICE}
       devices={DEVICES}
       onSelect={handleSelect}
       onClose={handleClose}

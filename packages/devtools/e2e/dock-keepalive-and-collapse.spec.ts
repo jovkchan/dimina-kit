@@ -9,19 +9,20 @@
  *      can prove the live DOM element survived (identity) and that a scrollable
  *      body kept its scrollTop across A→B→A.
  *
- *  B1 (simulator native WCV collapses when hidden): the simulator is a
+ *  B1 (simulator native WCV hides when the panel is hidden): the simulator is a
  *      structural DOM panel that owns its own region (`hideTab:true`), so it has
- *      no sibling tab to deactivate it — the real collapse trigger is the
- *      toolbar "隐藏模拟器" toggle. Hiding it `closePanelForUser`s the panel; the
- *      unmounting `SimulatorPanel` publishes `{ visible:false }` → COLLAPSED 0×0
- *      bounds, DETACHING the WebContentsView from the contentView tree while
- *      keeping the WebContents alive. jsdom has no WCV and no real layout, so
- *      only real Electron can prove the native bounds collapse to 0×0 when the
- *      panel is hidden and restore when it is shown again.
+ *      no sibling tab to deactivate it — the real hide trigger is the toolbar
+ *      "隐藏模拟器" toggle. Hiding it `closePanelForUser`s the panel; the
+ *      unmounting `SimulatorPanel` publishes `{ visible:false }` through its
+ *      anchor, and main HIDES the WebContentsView (setVisible(false)) while
+ *      keeping both the view and its WebContents alive — the documented
+ *      placement contract (project-window-layout.md §3.1). jsdom has no WCV and
+ *      no real layout, so only real Electron can prove the native view is
+ *      hidden-but-alive when the panel is hidden and visible again when shown.
  *
- * The native-bounds probe mirrors `dock-real-drag.spec.ts`'s `simulatorBounds`
+ * The native-view probe mirrors `dock-real-drag.spec.ts`'s `simulatorBounds`
  * (walks each window's contentView subtree for the view whose webContents is
- * the simulator and reads its live `getBounds()`).
+ * the simulator and reads its live `getBounds()` / `getVisible()`).
  */
 import {
   test,
@@ -68,44 +69,49 @@ test.afterAll(async () => {
 /**
  * Native simulator WCV state, as observed from main:
  *  - `alive`: a WebContents loading `simulator.html` still EXISTS (the WCV's
- *    web contents is never destroyed on deactivation — only detached).
- *  - `bounds`: the live `getBounds()` of the simulator view IFF it is currently
- *    attached to a window's contentView subtree; `null` when the view is
- *    DETACHED from the tree (the collapse path `removeChildView`-es it).
+ *    web contents is never destroyed when the panel is hidden).
+ *  - `attached` / `bounds`: the live `getBounds()` of the simulator view IFF it
+ *    is currently attached to a window's contentView subtree.
+ *  - `visible`: the view's own `getVisible()` flag while attached.
  *
  * This mirrors `dock-real-drag.spec.ts`'s `simulatorBounds` tree walk, but
- * additionally reports `alive` so the collapse can be distinguished from a
- * destroy: B1 collapse = `alive && bounds === null` (detached-but-kept-alive),
- * exactly as `view-manager.ts setNativeSimulatorViewBounds` implements a
- * zero-area rect.
+ * additionally reports `alive` + `visible` so a hidden panel can be
+ * distinguished from a destroyed view and from a detached one.
  */
 async function simulatorView(
   app: ElectronApplication,
-): Promise<{ alive: boolean; bounds: { x: number; y: number; w: number; h: number } | null }> {
+): Promise<{
+  alive: boolean
+  visible: boolean | null
+  bounds: { x: number; y: number; w: number; h: number } | null
+}> {
   return app.evaluate(({ webContents, BrowserWindow }) => {
     const wcs = webContents.getAllWebContents()
     const sim = wcs.find((wc) => {
       try { return wc.getURL().includes('simulator.html') } catch { return false }
     })
-    if (!sim) return { alive: false, bounds: null }
+    if (!sim) return { alive: false, visible: null, bounds: null }
     for (const win of BrowserWindow.getAllWindows()) {
       const stack = [win.contentView]
       while (stack.length) {
         const v = stack.pop() as unknown as {
           webContents?: { id: number }
           getBounds?: () => { x: number; y: number; width: number; height: number }
+          getVisible?: () => boolean
           children?: unknown[]
         }
         if (v?.webContents?.id === sim.id && typeof v.getBounds === 'function') {
           const b = v.getBounds()
-          return { alive: true, bounds: { x: b.x, y: b.y, w: b.width, h: b.height } }
+          return {
+            alive: true,
+            visible: typeof v.getVisible === 'function' ? v.getVisible() : null,
+            bounds: { x: b.x, y: b.y, w: b.width, h: b.height },
+          }
         }
         for (const c of (v?.children ?? [])) stack.push(c)
       }
     }
-    // The simulator WebContents is alive but its view is not in any contentView
-    // tree → DETACHED (collapsed).
-    return { alive: true, bounds: null }
+    return { alive: true, visible: null, bounds: null }
   })
 }
 
@@ -215,48 +221,50 @@ test('A3: a kept-alive debug body is NOT remounted across a tab switch (DOM iden
 
 // ─────────────────────── B1: simulator WCV collapse ───────────────────────
 
-test('B1: the simulator native WCV collapses (detaches, kept alive) when the simulator panel is hidden, and restores when shown', async () => {
+test('B1: the simulator native WCV hides (kept alive) when the simulator panel is hidden, and restores when shown', async () => {
   // simulator is a STRUCTURAL panel (`hideTab:true`, alone in its region) — there
-  // is no sibling tab to deactivate it. The real UI trigger for collapse is the
-  // toolbar "隐藏模拟器" toggle: it `closePanelForUser`s the simulator → the
-  // `SimulatorPanel` unmounts → its view-anchor publishes `{ visible:false }` →
-  // main maps the zero-area rect to COLLAPSE, `removeChildView`-ing the WCV from
-  // the contentView tree (detach) while keeping its WebContents alive. So the
-  // collapse is observed as `alive && bounds === null`.
+  // is no sibling tab to deactivate it. The real UI trigger is the toolbar
+  // "隐藏模拟器" toggle: it `closePanelForUser`s the simulator → the
+  // `SimulatorPanel` unmounts → its anchor's ref cleanup publishes
+  // `{ visible:false }` → main HIDES the WCV (setVisible(false)); the view and
+  // its WebContents stay alive, and the panel's own state (page stack, form,
+  // scroll) survives for the next show.
   const toggle = workbench.locator('[data-testid="layout-toolbar-toggle-simulator"]')
 
-  // Baseline: the simulator WCV is attached with live, non-zero bounds.
+  // Baseline: the simulator WCV is attached, visible, with live non-zero bounds.
   await workbench.waitForTimeout(500)
   const active = await simulatorView(electronApp)
   expect(active.alive, 'simulator WebContents must be alive while shown').toBe(true)
+  expect(active.visible, 'shown simulator WCV must be VISIBLE').toBe(true)
   expect(active.bounds, 'shown simulator WCV must be ATTACHED with live bounds').not.toBeNull()
   expect(
     active.bounds!.w * active.bounds!.h,
     `shown simulator WCV must have NON-ZERO area (got ${JSON.stringify(active.bounds)})`,
   ).toBeGreaterThan(0)
 
-  // Hide the simulator via the real toolbar toggle → detach-but-keep-alive.
+  // Hide the simulator via the real toolbar toggle → hidden, kept alive.
   await toggle.click()
   await workbench.waitForTimeout(800)
 
-  const collapsed = await simulatorView(electronApp)
+  const hidden = await simulatorView(electronApp)
   expect(
-    collapsed.alive,
-    'the simulator WebContents must stay ALIVE when hidden (detach, not destroy)',
+    hidden.alive,
+    'the simulator WebContents must stay ALIVE when hidden (hide, never destroy)',
   ).toBe(true)
   expect(
-    collapsed.bounds,
-    'the hidden simulator WCV must COLLAPSE — detached from the contentView tree (no live bounds)',
-  ).toBeNull()
+    hidden.visible,
+    'the hidden simulator WCV must be setVisible(false) (project-window-layout.md §3.1: hide, keep WebContents)',
+  ).toBe(false)
 
   // Show the simulator again → the slot re-mounts → the anchor re-publishes a
-  // non-zero rect → main re-attaches the WCV and restores its bounds.
+  // non-zero rect → main re-shows the WCV at the live bounds.
   await toggle.click()
   await workbench.waitForTimeout(800)
 
   const restored = await simulatorView(electronApp)
   expect(restored.alive, 'simulator WebContents must still be alive after being shown again').toBe(true)
-  expect(restored.bounds, 'reshown simulator WCV must be RE-ATTACHED with live bounds').not.toBeNull()
+  expect(restored.visible, 'reshown simulator WCV must be VISIBLE again').toBe(true)
+  expect(restored.bounds, 'reshown simulator WCV must be ATTACHED with live bounds').not.toBeNull()
   expect(
     restored.bounds!.w * restored.bounds!.h,
     `reshown simulator WCV must RESTORE to non-zero area (got ${JSON.stringify(restored.bounds)})`,

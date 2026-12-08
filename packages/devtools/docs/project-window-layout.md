@@ -118,6 +118,8 @@ devtools 不实现任何分栏/resize/拖拽逻辑——那些全在引擎与 `<
 - `editor` **不在 fresh/default tree 中**；通过工具栏“编辑器”开关或包含 editor 的 preset
   插入。持久化树仍按保存内容恢复
   （`layout/dock-layout.ts:106-139`）。
+- **simulator 默认打开**：恢复期若树里没有 simulator，`healMissingSimulator` 会把它按本节前缘
+  列的形态补回（见 §2.3）。工具栏「模拟器」开关的隐藏是**当次会话内**的，下次启动仍回到默认打开。
 
 simulator 子是 minPx 柔性下限（也算柔性）、sibling 是权重（`null`）——引擎只拒绝「全 fixedPx」的 split（`validateTree`），
 所以必须留至少一个权重子。
@@ -136,6 +138,10 @@ fallback 到 `buildDefaultDockTree(simPanelWidth)`。
   per-tab 关闭被 `closable:false` 挡住），所以**部分缺失**（≥1 个但不满 `DEFAULT_DEBUG_PANELS`
   全集）不可能是用户意图，只能是旧版 tab 可误关的遗留坏状态、或老树缺后来新增的内置面板——缺的
   经 `reopenPanel` 补回幸存面板所在组。**零个** debug 面板 = 合法的区域隐藏，不动。
+- `healMissingSimulator` — **零个** simulator 时用 `reopenPanel` 补回。simulator 与 debug 区域
+  相反，它默认常开：工具栏开关的隐藏只作用于当次会话，恢复期一律补回。这一道同时修掉一个真实
+  坏状态——模拟器**弹出到独立窗口**时本窗口会把该面板关掉（避免画一个空占位），这份「投影」曾经
+  被持久化，重启后就成了「没有模拟器」，与用户主动隐藏无法区分。
 
 ### 2.4 串联点（`project-runtime.tsx`）
 
@@ -226,6 +232,43 @@ DockView 把 console 渲染成一个空 DOM 槽（NativeSlot），`bindNativeSlo
 - **不可见 / 槽 `display:none` / 槽卸载**：发布 `{ visible:false }`。主进程
   reconciler 隐藏 WCV、保留 WebContents；生命周期销毁才 detach
   （`src/main/services/views/placement-reconciler.ts:100-156`）。
+- **谁拥有 desired 表**：每个 overlay 的 anchor 只发布自己的 placement；面板组件
+  **不得**从屏幕级 publisher 里 `remove(viewId)`。dock 布局变更可能在**同一次 commit**
+  内重建面板子树（例如模拟器隐藏时再隐藏调试器，根 split 塌缩成编辑器自己的 group），
+  React 先 detach 旧 ref、再 attach 新 ref（新 anchor 发布 `visible:true`），最后才跑旧实例
+  的 passive cleanup —— 那里的 remove 会删掉新实例的实时条目，主进程随即 detach WCV，
+  表现为面板空白直到下次几何变化。生命周期结束由屏幕级 `publisher.dispose()` 统一
+  释放（空快照）。统一实现在 `useNativePanelAnchor`。
+
+## 3.2 模拟器「独立窗口」
+
+模拟器可以弹出成一个独立的 BrowserWindow（`windows/simulator-window`），窗口加载
+`entries/simulator-toolbar` —— 它复用同一个 `<SimulatorPanel>`（工具栏 + 设备区 + 路径栏），
+设备区仍是空的，真正的模拟器是**同一个** WebContentsView，由 `rehome` 搬进这个窗口
+（页面栈 / 表单 / 滚动全部保留）。四条耦合缺一不可：
+
+- **状态双推**：设备 / 方向 / 缩放的唯一权威在主进程（`toolbarState`）。变化必须同时推给
+  **两个窗口**（`RendererNotifier.sendToMain` + `sendToSimulatorWindow`）。只推主窗口时，
+  独立窗口的受控 `<select>` 会弹回旧值——用户看到的正是「点了没反应」。
+- **bounds + 缩放一起发**：独立期间模拟器被 `setDetachedView` 排除在主窗口 reconcile 之外，
+  那条本来携带 `extra.zoom` 的路径被跳过。所以独立窗口的设备区 anchor 把
+  `{x,y,width,height,zoom}` 一起经 `simulator:set-detached-bounds` 发给主进程，
+  主进程走 `applyNativeSimulatorBounds`（同时 setBounds + setZoomFactor + 同步 render guest）。
+- **设备选择器跟随窗口**：picker 是独立的 overlay WebContentsView。打开时若模拟器在独立窗口，
+  `showDevicePicker` 用 `reconciler.setViewHost(devicePicker, 那个窗口)` 把它挂过去，
+  并按那个窗口的内容区算 bounds（否则它会开在用户没看的项目窗口里）；收回主窗口后
+  `hideDevicePicker` 复位 host，下一次仍在主窗口打开。
+- **重建后的 view 自己补挂**：重新编译 / 热重载会 tear down 旧 WCV 再建一个新的，而独立期间
+  主窗口 reconcile 跳过模拟器、bounds 通道只做 `setBounds` —— 两条路都不 `addChildView`，
+  新 view 就成了没有宿主的孤儿（页面在加载，窗口里一片空白）。主进程因此记住「托管实例 +
+  最后一次量到的矩形」（`detachedBounds` / `detachedHostedView`），`attachNativeSimulator`
+  结束时与 `set-detached-bounds` 进来时都会 `hostSimulatorDetached()` 补挂并复位；独立窗口的
+  resize / maximize 监听器也读**当前** view，不再闭包住旧实例。
+
+路径栏的当前路由由 `services/simulator-current-page` 的 `extraTargets` 同时推给两个窗口。
+真机回归：`e2e/detached-simulator-toolbar.spec.ts`（工具栏 / 路径栏 / 全局调试 / 编辑器维度预设 /
+重新编译后重建）。单测：`view-manager-simulator-detached-rebuild.test.ts`（重建后的新 view 必须
+挂回独立窗口，否则失败了也只会看到空白）。
 
 ## 4. simulator 列宽：minPx 下限（可拖、保设备宽）
 

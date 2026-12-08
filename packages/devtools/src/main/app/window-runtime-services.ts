@@ -1,4 +1,4 @@
-import type { BrowserWindow } from "electron";
+import { webContents, type BrowserWindow } from "electron";
 import type {
   ConnectionRegistry,
   DisposableRegistry,
@@ -44,6 +44,11 @@ export interface WindowRuntimeContext {
   onServiceStorageChanged?: (appId: string, change: SyncStorageChange) => void;
   networkForward?: NetworkForwarder;
   appData?: AppDataTap;
+  /** 模拟器独立窗口 / 当前路由的窄接口（路由推送与缓存要用）。 */
+  views?: {
+    getSimulatorWindowWebContentsId(): number | null
+    setSimulatorCurrentRoute(route: string): void
+  }
 }
 
 /**
@@ -265,6 +270,15 @@ export function setupWindowRuntimeServices(
     context.registry.add(
       setupSimulatorCurrentPage(mainWindow.webContents, {
         bridge: context.bridge,
+        // 主进程缓存最新路由，独立窗口路径栏打开时先读一次。
+        onRoute: (route) => context.views?.setSimulatorCurrentRoute(route),
+        // 模拟器独立窗口也有一份路径栏，路由要同时推给它。
+        extraTargets: () => {
+          const id = context.views?.getSimulatorWindowWebContentsId()
+          if (id == null) return []
+          const wc = webContents.fromId(id)
+          return wc && !wc.isDestroyed() ? [wc] : []
+        },
       }),
     );
   }

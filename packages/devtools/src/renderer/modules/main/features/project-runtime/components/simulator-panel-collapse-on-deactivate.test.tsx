@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Guards that SimulatorPanel collapses its native WebContentsView when its
  * kept-alive DOM tab deactivates.
  *
@@ -65,6 +65,10 @@ function renderPanel() {
         device={DEVICE}
         zoom={100}
         onOpenDevicePicker={() => {}}
+        orientation="landscape"
+        onOrientationChange={() => {}}
+        detached={false}
+        onToggleDetached={() => {}}
         onZoomChange={() => {}}
         compileStatus={{ status: 'ready', message: '' }}
         currentPage="pages/index/index"

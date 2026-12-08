@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Devtools tab-activation flow under DOM-panel KEEPALIVE.
  *
  * Under DOM-panel keepalive, `<DockView>` keeps inactive DOM bodies MOUNTED and
@@ -47,6 +47,8 @@ vi.mock('@/shared/api', () => ({
   publishPlacementSnapshot: api.publishPlacementSnapshot,
   onHostToolbarHeightChanged: api.onHostToolbarHeightChanged,
   getHostToolbarHeight: api.getHostToolbarHeight,
+  onSimulatorDetachedChanged: () => () => {},
+  setSimulatorDetached: () => Promise.resolve(true),
 }))
 
 // ── Controller mock ──────────────────────────────────────────────────────────

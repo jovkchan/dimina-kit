@@ -15,7 +15,7 @@ test.describe('App Launch', () => {
 
   test('window has correct title', async ({ mainWindow }) => {
     const title = await mainWindow.title()
-    expect(title).toContain('Dimina DevTools')
+    expect(title).toContain('JinYiDC DevTools')
   })
 
   test('main window dimensions are at least 1000x600', async ({ electronApp, mainWindow }) => {

@@ -1,8 +1,9 @@
 import type React from 'react'
 import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
-import { DEFAULT_DEVICE, type DeviceProfile } from '@devicekit/devices'
+import { type DeviceProfile, type Orientation } from '@devicekit/devices'
 import { frameOuterSize } from '@devicekit/frame'
+import { DEFAULT_SIMULATOR_DEVICE } from '@/shared/lib/default-simulator-device'
 import { computeSimPanelWidth } from '../lib/device-geometry'
 import type { AppInfo, ProjectStatus, SessionRuntimeStatusPayload } from '@/shared/api'
 import type { CompileConfig, CompileModeState } from '@/shared/types'
@@ -27,6 +28,11 @@ export type CompileStatus = ProjectStatus
 export interface ProjectRuntimeControllerProps {
   projectPath: string
   initialDevice?: DeviceType
+  /**
+   * 初始方向。默认横屏 —— 业务小程序主要跑在仓库 PDA / 平板上，
+   * 竖屏手机只是少数场景。
+   */
+  initialOrientation?: Orientation
   initialRightPane?: RightPaneState
 }
 
@@ -60,11 +66,13 @@ interface SessionSlice {
 type DeviceSlice = Pick<
   DeviceHookResult,
   | 'device'
+  | 'orientation'
   | 'zoom'
   | 'simPanelWidth'
   | 'setSimPanelWidth'
   | 'handleDeviceChange'
   | 'openDevicePicker'
+  | 'handleOrientationChange'
   | 'handleZoomChange'
   | 'sendDeviceInfo'
 > & {
@@ -127,7 +135,8 @@ export function useProjectRuntimeController(
 ): ProjectRuntimeController {
   const {
     projectPath,
-    initialDevice = DEFAULT_DEVICE,
+    initialDevice = DEFAULT_SIMULATOR_DEVICE,
+    initialOrientation = 'landscape',
     initialRightPane = DEFAULT_RIGHT_PANE_STATE,
   } = props
 
@@ -136,7 +145,7 @@ export function useProjectRuntimeController(
 
   // ── Compose sub-hooks ────────────────────────────────────────────────────
 
-  const deviceHook = useDevice({ initialDevice })
+  const deviceHook = useDevice({ initialDevice, initialOrientation })
 
   const sessionHook = useSession({
     projectPath,
@@ -146,10 +155,12 @@ export function useProjectRuntimeController(
   // openProject effect so device switches don't re-open the project.
   useEffect(() => {
     if (sessionHook.compileStatus.status === 'ready') {
-      deviceHook.setSimPanelWidth(computeSimPanelWidth(frameOuterSize(deviceHook.device, 'portrait').width))
+      deviceHook.setSimPanelWidth(
+        computeSimPanelWidth(frameOuterSize(deviceHook.device, deviceHook.orientation).width),
+      )
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deviceHook.device, sessionHook.compileStatus.status, deviceHook.setSimPanelWidth])
+  }, [deviceHook.device, deviceHook.orientation, sessionHook.compileStatus.status, deviceHook.setSimPanelWidth])
 
   const simulatorHook = useSimulator({
     compileStatus: sessionHook.compileStatus,
@@ -207,11 +218,13 @@ export function useProjectRuntimeController(
     },
     device: {
       device: deviceHook.device,
+      orientation: deviceHook.orientation,
       zoom: deviceHook.zoom,
       simPanelWidth: deviceHook.simPanelWidth,
       setSimPanelWidth: deviceHook.setSimPanelWidth,
       handleDeviceChange: deviceHook.handleDeviceChange,
       openDevicePicker: deviceHook.openDevicePicker,
+      handleOrientationChange: deviceHook.handleOrientationChange,
       handleZoomChange: deviceHook.handleZoomChange,
       handleSplitterDrag: deviceHook.handleSplitterDrag,
       sendDeviceInfo: deviceHook.sendDeviceInfo,

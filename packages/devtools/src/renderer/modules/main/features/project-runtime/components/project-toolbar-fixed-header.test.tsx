@@ -34,6 +34,8 @@ const apiMocks = vi.hoisted(() => ({
   invokeToolbarAction: vi.fn(() => Promise.resolve()),
   onToolbarActionsChanged: vi.fn(() => () => {}),
   prepareTooltip: vi.fn(),
+  getAuthSession: vi.fn(() => Promise.resolve(null)),
+  onAuthSessionChanged: vi.fn(() => () => {}),
 }))
 
 vi.mock('@/shared/api', () => apiMocks)
@@ -51,10 +53,11 @@ async function renderToolbar() {
       dockModel={buildDockModel(null, 375, new Set())}
       dockRegistry={buildDockRegistry()}
       layout={{
-        state: { dockTree: null, simulatorAlignment: 'left', devtoolsPosition: 'inEditor' },
+        state: { dockTree: null, simulatorAlignment: 'left', devtoolsPosition: 'inEditor', editorDevtoolsPosition: 'belowEditor' },
         setDockTree: () => {},
         setSimulatorAlignment: () => {},
         setDevtoolsPosition: () => {},
+        setEditorDevtoolsPosition: () => {},
       }}
       simPanelWidth={375}
     />,

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SimulatorPanel's device and zoom controls. The device control is a button
  * showing the current device name; the searchable list itself lives in the
  * device-picker overlay WebContentsView, because the simulator's own WCV is
@@ -34,19 +34,24 @@ const publisher = {
 } as unknown as PlacementPublisher<{ zoom?: number }>
 
 function panelElement(
-  onOpenDevicePicker: () => void = () => {},
+  overrides: Partial<React.ComponentProps<typeof SimulatorPanel>> = {},
 ) {
   return (
     <PlacementPublisherContext.Provider value={publisher}>
       <SimulatorPanel
         device={DEFAULT_DEVICE}
         zoom={85}
-        onOpenDevicePicker={onOpenDevicePicker}
+        onOpenDevicePicker={() => {}}
+        orientation="landscape"
+        onOrientationChange={() => {}}
+        detached={false}
+        onToggleDetached={() => {}}
         onZoomChange={() => {}}
         compileStatus={{ status: 'ready', message: '' }}
         currentPage="pages/index/index"
         copied={false}
         onCopyPagePath={() => {}}
+        {...overrides}
       />
     </PlacementPublisherContext.Provider>
   )
@@ -66,7 +71,7 @@ describe('SimulatorPanel: device picker trigger', () => {
 
   it('reports the click to the device-state owner and renders no device list of its own', () => {
     const onOpenDevicePicker = vi.fn()
-    render(panelElement(onOpenDevicePicker))
+    render(panelElement({ onOpenDevicePicker }))
 
     fireEvent.click(screen.getByRole('button', { name: DEFAULT_DEVICE.name }))
 
@@ -79,12 +84,21 @@ describe('SimulatorPanel: device picker trigger', () => {
   })
 })
 
-describe('SimulatorPanel: fixed portrait simulation', () => {
-  it('does not render orientation options while preserving device selection and zoom', () => {
-    render(panelElement())
+describe('SimulatorPanel: orientation switch', () => {
+  it('renders both orientation options and reports the picked one', () => {
+    const onOrientationChange = vi.fn()
+    render(panelElement({ onOrientationChange }))
 
-    expect(screen.queryByRole('option', { name: '竖屏' })).toBeNull()
-    expect(screen.queryByRole('option', { name: '横屏' })).toBeNull()
+    const landscape = screen.getByRole('option', { name: '横屏' })
+    const portrait = screen.getByRole('option', { name: '竖屏' })
+    expect(landscape).toBeInTheDocument()
+    expect(portrait).toBeInTheDocument()
+    // 默认横屏（平板模式）。
+    expect((landscape as HTMLOptionElement).selected).toBe(true)
+
+    fireEvent.change(screen.getByTestId('orientation-select'), { target: { value: 'portrait' } })
+    expect(onOrientationChange).toHaveBeenCalledWith('portrait')
+
     expect(screen.getByRole('button', { name: DEFAULT_DEVICE.name })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: '85%' })).toBeInTheDocument()
   })

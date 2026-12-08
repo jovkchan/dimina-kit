@@ -1,4 +1,5 @@
 import type { CompileModeChange, CompileModeState, Project, ProjectType } from '@/shared/types'
+import type { ZoomSetting } from '@/shared/constants'
 import type { NativeDeviceInfo } from '../../../shared/ipc-channels'
 import {
   ProjectChannel,
@@ -68,6 +69,95 @@ export function softReloadNativeSimulator(simulatorUrl: string): Promise<boolean
 /** Detach the Chromium DevTools view. */
 export function detachSimulator(): Promise<void> {
   return invoke<void>(SimulatorChannel.Detach)
+}
+
+/**
+ * 模拟器弹出到独立窗口 / 收回主窗口。
+ *
+ * 只换父窗口，不重建 WebContents —— 页面栈、表单、滚动位置全部保留。
+ * 返回 false 表示当前没有可搬的模拟器视图。
+ */
+export function setSimulatorDetached(detached: boolean): Promise<boolean> {
+  return invoke<boolean>(SimulatorChannel.SetDetached, detached)
+}
+
+/** 订阅独立窗口状态变化（用户点窗口 × 关闭时也会推送）。 */
+export function onSimulatorDetachedChanged(
+  listener: (detached: boolean) => void,
+): () => void {
+  return on(SimulatorChannel.DetachedChanged, (detached) => {
+    listener(detached === true)
+  })
+}
+
+/** 独立窗口工具栏的状态（设备 / 方向 / 缩放）。 */
+export interface SimulatorToolbarState {
+  deviceName: string
+  orientation: 'portrait' | 'landscape'
+  zoom: ZoomSetting
+}
+
+/** 读独立窗口工具栏状态。 */
+export function getSimulatorToolbarState(): Promise<SimulatorToolbarState> {
+  return invoke<SimulatorToolbarState>(SimulatorChannel.GetToolbarState)
+}
+
+/**
+ * 读当前可见页路由。独立窗口的路径栏在挂载时先读一次 —— 它没有启动 URL 可以
+ * 播种，只靠后续推送会让路径栏空着，直到用户操作触发下一次导航。
+ */
+export function getSimulatorCurrentPage(): Promise<string> {
+  return invoke<string>(SimulatorChannel.GetCurrentPage)
+}
+
+/** 订阅工具栏状态变化（两个窗口共用一份，主进程推送）。 */
+export function onSimulatorToolbarState(
+  listener: (state: SimulatorToolbarState) => void,
+): () => void {
+  return on(SimulatorChannel.ToolbarStateChanged, (state) => {
+    listener(state as SimulatorToolbarState)
+  })
+}
+
+/** 改方向（独立窗口工具栏用；主窗口走 use-device）。 */
+export function setSimulatorOrientation(
+  orientation: 'portrait' | 'landscape',
+): Promise<void> {
+  return invoke<void>(SimulatorChannel.SetOrientation, orientation)
+}
+
+/** 改缩放（独立窗口工具栏用）。 */
+export function setSimulatorZoom(zoom: ZoomSetting): Promise<void> {
+  return invoke<void>(SimulatorChannel.SetZoom, zoom)
+}
+
+/** 主窗口工具栏把设备 / 方向同步给主进程（独立窗口工具栏读同一份）。 */
+export function syncSimulatorToolbarState(
+  patch: Partial<Pick<SimulatorToolbarState, 'deviceName' | 'orientation' | 'zoom'>>,
+): Promise<void> {
+  return invoke<void>(SimulatorChannel.SyncToolbarState, patch)
+}
+
+/**
+ * 独立窗口 → 主进程：设备区矩形（独立窗口自己的坐标系）。
+ *
+ * 独立期间模拟器不参与主窗口的 placement reconcile（否则主窗口坐标会覆盖
+ * 独立窗口的布局），所以它单独走这条通道。
+ */
+export function setSimulatorDetachedBounds(bounds: {
+  x: number
+  y: number
+  width: number
+  height: number
+  /**
+   * The detached window's resolved zoom percent (the toolbar's own selection,
+   * or the auto-fit value it derives from this window's device region). Main
+   * applies it to the simulator WCV — the main-window reconcile path that
+   * normally carries zoom is skipped while detached.
+   */
+  zoom?: number
+}): Promise<void> {
+  return invoke<void>(SimulatorChannel.SetDetachedBounds, bounds)
 }
 
 /**

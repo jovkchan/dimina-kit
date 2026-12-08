@@ -7,32 +7,40 @@ import {
 } from 'react'
 import type { RefObject } from 'react'
 import {
-  DEFAULT_DEVICE,
   findDevice,
   resolveDevice,
   safeAreaInsetsFor,
   statusBarHeightFor,
   type DeviceProfile,
+  type Orientation,
 } from '@devicekit/devices'
 import { frameOuterSize } from '@devicekit/frame'
 import { AUTO_ZOOM, type ZoomSetting } from '@/shared/constants'
-import { onDevicePickerSelected, setNativeDeviceInfo, showDevicePicker } from '@/shared/api'
+import { DEFAULT_SIMULATOR_DEVICE } from '@/shared/lib/default-simulator-device'
+import { onDevicePickerSelected, onSimulatorToolbarState, setNativeDeviceInfo, showDevicePicker, syncSimulatorToolbarState } from '@/shared/api'
 import { clampPanelWidth, computeSimPanelWidth } from '../lib/device-geometry'
 
 export type DeviceType = DeviceProfile
 
 export interface UseDeviceProps {
   initialDevice: DeviceType
+  /**
+   * 初始方向。默认横屏（平板模式）—— 业务小程序主要跑在仓库 PDA / 平板上，
+   * 竖屏手机只是少数场景。
+   */
+  initialOrientation?: Orientation
 }
 
 export interface DeviceHookResult {
   device: DeviceType
+  orientation: Orientation
   zoom: ZoomSetting
   simPanelWidth: number
   setSimPanelWidth: (width: number) => void
   handleDeviceChange: (name: string) => void
   /** Ask main to show the device-picker overlay on the current device. */
   openDevicePicker: () => void
+  handleOrientationChange: (orientation: Orientation) => void
   handleZoomChange: (e: React.ChangeEvent<HTMLSelectElement>) => void
   /**
    * Manual splitter drag handler for the sim column. `side` describes
@@ -52,6 +60,7 @@ export interface DeviceHookResult {
   sendDeviceInfo: (device: DeviceType) => void
   simPanelWidthRef: RefObject<number>
   deviceRef: RefObject<DeviceType>
+  orientationRef: RefObject<Orientation>
 }
 
 /**
@@ -68,15 +77,18 @@ function brandFor(device: DeviceProfile): string {
 }
 
 export function useDevice(props: UseDeviceProps): DeviceHookResult {
-  const { initialDevice } = props
+  const { initialDevice, initialOrientation = 'landscape' } = props
 
   const [device, setDevice] = useState<DeviceType>(initialDevice)
+  const [orientation, setOrientation] = useState<Orientation>(initialOrientation)
   const [zoom, setZoom] = useState<ZoomSetting>(85)
   const [simPanelWidth, setSimPanelWidth] = useState(() =>
-    computeSimPanelWidth(frameOuterSize(initialDevice, 'portrait').width),
+    computeSimPanelWidth(frameOuterSize(initialDevice, initialOrientation).width),
   )
   const simPanelWidthRef = useRef(simPanelWidth)
   const deviceRef = useRef(device)
+  const orientationRef = useRef(orientation)
+  const zoomRef = useRef(zoom)
 
   useEffect(() => {
     simPanelWidthRef.current = simPanelWidth
@@ -86,7 +98,15 @@ export function useDevice(props: UseDeviceProps): DeviceHookResult {
     deviceRef.current = device
   }, [device])
 
-  const pushDeviceInfo = useCallback((d: DeviceType) => {
+  useEffect(() => {
+    orientationRef.current = orientation
+  }, [orientation])
+
+  useEffect(() => {
+    zoomRef.current = zoom
+  }, [zoom])
+
+  const pushDeviceInfo = useCallback((d: DeviceType, o: Orientation) => {
     // The simulator is a main-process WebContentsView, so there is no renderer
     // <webview> to receive `device:change`. The mini-app's authoritative
     // `wx.getSystemInfoSync()` runs in the hidden service-host window off its
@@ -95,32 +115,37 @@ export function useDevice(props: UseDeviceProps): DeviceHookResult {
     // scale applied to the simulator WCV + nested render guests via
     // setNativeSimulatorBounds, so logical device metrics stay zoom-invariant.
     const resolved = resolveDevice(d)
-    const orientation = 'portrait'
-    const screen = resolved.screen
+    // 横屏时屏幕宽高互换 —— 设备表只存竖屏尺寸，旋转是真实的宽高交换。
+    const screen = o === 'landscape'
+      ? { width: resolved.screen.height, height: resolved.screen.width }
+      : resolved.screen
     void setNativeDeviceInfo({
       device: d.name,
       brand: brandFor(d),
       model: d.name,
       system: resolved.system,
       platform: d.os,
-      orientation,
+      orientation: o,
       pixelRatio: d.pixelRatio,
       screenWidth: screen.width,
       screenHeight: screen.height,
-      statusBarHeight: statusBarHeightFor(resolved, orientation),
-      safeAreaInsets: safeAreaInsetsFor(resolved, orientation),
+      statusBarHeight: statusBarHeightFor(resolved, o),
+      safeAreaInsets: safeAreaInsetsFor(resolved, o),
     })
+    // 独立窗口的工具栏读主进程那份状态，所以这里同步过去 —— 两个窗口的
+    // 工具栏因此永远一致。
+    void syncSimulatorToolbarState({ deviceName: d.name, orientation: o })
   }, [])
 
   const handleDeviceChange = useCallback(
     (name: string) => {
-      const d = findDevice(name) ?? DEFAULT_DEVICE
+      const d = findDevice(name) ?? DEFAULT_SIMULATOR_DEVICE
       setDevice(d)
-      pushDeviceInfo(d)
+      pushDeviceInfo(d, orientationRef.current)
       // React layout state is the single width authority: the panel re-renders
       // at the new width, and the simulator/DevTools view anchors re-measure
       // and publish the precise rects to main (no width IPC side-channel).
-      setSimPanelWidth(computeSimPanelWidth(frameOuterSize(d, 'portrait').width))
+      setSimPanelWidth(computeSimPanelWidth(frameOuterSize(d, orientationRef.current).width))
     },
     [pushDeviceInfo],
   )
@@ -138,15 +163,40 @@ export function useDevice(props: UseDeviceProps): DeviceHookResult {
     return onDevicePickerSelected(({ deviceName }) => handleDeviceChange(deviceName))
   }, [handleDeviceChange])
 
+  // 独立窗口的工具栏改了方向 / 缩放时，主窗口要跟上 —— 否则两个窗口的
+  // 工具栏会显示不同的值。设备名由 handleDeviceChange 自己维护，这里只处理
+  // 另外两项。
+  useEffect(() => {
+    return onSimulatorToolbarState((s) => {
+      if (s.orientation !== orientationRef.current) {
+        setOrientation(s.orientation)
+        pushDeviceInfo(deviceRef.current, s.orientation)
+        setSimPanelWidth(computeSimPanelWidth(frameOuterSize(deviceRef.current, s.orientation).width))
+      }
+      if (s.zoom !== zoomRef.current) setZoom(s.zoom)
+    })
+  }, [pushDeviceInfo])
+
   // Public single-arg form used by callers outside this hook (e.g. the
   // simulator attach effect, which only knows the device).
   const sendDeviceInfo = useCallback((d: DeviceType) => {
-    pushDeviceInfo(d)
+    pushDeviceInfo(d, orientationRef.current)
   }, [pushDeviceInfo])
 
+  const handleOrientationChange = useCallback(
+    (o: Orientation) => {
+      setOrientation(o)
+      pushDeviceInfo(deviceRef.current, o)
+      setSimPanelWidth(computeSimPanelWidth(frameOuterSize(deviceRef.current, o).width))
+    },
+    [pushDeviceInfo],
+  )
   const handleZoomChange = useCallback(
     (e: React.ChangeEvent<HTMLSelectElement>) => {
-      setZoom(e.target.value === AUTO_ZOOM ? AUTO_ZOOM : (Number(e.target.value) as ZoomSetting))
+      const next = e.target.value === AUTO_ZOOM ? AUTO_ZOOM : (Number(e.target.value) as ZoomSetting)
+      setZoom(next)
+      // 同步给主进程，独立窗口的工具栏读同一份。
+      void syncSimulatorToolbarState({ zoom: next })
     },
     [],
   )
@@ -180,15 +230,18 @@ export function useDevice(props: UseDeviceProps): DeviceHookResult {
 
   return {
     device,
+    orientation,
     zoom,
     simPanelWidth,
     setSimPanelWidth,
     handleDeviceChange,
     openDevicePicker,
+    handleOrientationChange,
     handleZoomChange,
     handleSplitterDrag,
     sendDeviceInfo,
     simPanelWidthRef,
     deviceRef,
+    orientationRef,
   }
 }

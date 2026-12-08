@@ -3,12 +3,19 @@ import type { ViewManager } from '../services/views/view-manager.js'
 import type { RendererNotifier } from '../services/notifications/renderer-notifier.js'
 import type { DisposableRegistry } from '@dimina-kit/electron-deck/main'
 import { HOST_SIDEBAR_DEFAULT_WIDTH } from '../../shared/constants.js'
+import type { AuthSession } from '../services/auth/index.js'
 
 /** Narrow view of the context fields the default sidebar content depends on. */
 export interface HostSidebarContext {
   views: ViewManager
   notify: RendererNotifier
   registry: DisposableRegistry
+  /** 侧边栏请求退出登录时调用；未配置登录时为 undefined。 */
+  onLogoutRequested?: () => void
+  /** 侧边栏请求弹出用户菜单（原生 Menu，避开视图裁切）。 */
+  onAuthMenuRequested?: () => void
+  /** 读当前登录态，供侧边栏头像使用；未配置登录时为 undefined。 */
+  getAuthSession?: () => AuthSession | null
 }
 
 /**
@@ -25,6 +32,20 @@ export function installHostSidebarDefault(context: HostSidebarContext, rendererD
       const category = (payload as { category?: unknown } | null)?.category
       if (category !== 'miniprogram' && category !== 'minigame') return
       context.notify.hostSidebarCategorySelected(category)
+    }),
+  )
+  // 退出登录：侧边栏头像点击时发来。真正的登出由 app 层处理
+  // （作废服务端会话 + 回到登录窗口），这里只转发。
+  context.registry.add(
+    context.views.hostSidebar.onMessage('auth-logout', () => {
+      context.onLogoutRequested?.()
+    }),
+  )
+  // 头像点击：侧边栏只有 56px 宽，HTML 弹出层会被 WebContentsView 边界裁掉，
+  // 所以菜单交给主进程用原生 Menu 弹（不受视图尺寸限制）。
+  context.registry.add(
+    context.views.hostSidebar.onMessage('auth-menu', () => {
+      context.onAuthMenuRequested?.()
     }),
   )
   context.views.hostSidebar
@@ -52,4 +73,19 @@ export function installHostSidebarDefault(context: HostSidebarContext, rendererD
   // report, or a downstream replacement's), not pinned.
   context.views.hostSidebar.setWidthMode({ fixed: HOST_SIDEBAR_DEFAULT_WIDTH })
   context.views.hostSidebar.setWidthMode('auto')
+
+  // 登录态推给侧边栏（头像 + 退出菜单）。侧边栏是独立 WebContentsView，
+  // 拿不到主窗口的 React 状态，只能走这条 MessagePort。
+  const pushAuth = (): void => {
+    const session = context.getAuthSession?.() ?? null
+    context.views.hostSidebar.send('auth-session', session ? {
+      userName: session.user.userName,
+      nickName: session.user.nickName,
+      avatar: session.user.avatar,
+      deptName: session.user.deptName,
+    } : null)
+  }
+  // 侧边栏每次（重新）加载都要重推一次：握手是 per-load 的，之前的推送不会重放。
+  context.registry.add(context.views.hostSidebar.onReady(pushAuth))
+  pushAuth()
 }

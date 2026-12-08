@@ -16,6 +16,7 @@ import {
   WindowChannel,
   ProjectChannel,
   EditorChannel,
+  SimulatorChannel,
 } from '../../../shared/ipc-channels.js'
 import { PopoverChannel, SettingsChannel } from '../../../shared/ipc-channels-overlays.js'
 import { createRendererNotifier } from './renderer-notifier.js'
@@ -235,5 +236,58 @@ describe('RendererNotifier — destroyed targets no-op', () => {
     mainWindow.destroyed = true
     expect(() => notifier.editorOpenFile({ path: 'app.js' })).not.toThrow()
     expect(mainWindow.webContents.send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('RendererNotifier — detached simulator window', () => {
+  const STATE = { deviceName: 'iPhone X', orientation: 'landscape', zoom: 85 } as const
+
+  function makeCtx(simWc: ReturnType<typeof makeWebContents> | null) {
+    const mainWindow = makeBrowserWindow()
+    return {
+      mainWindow,
+      ctx: {
+        windows: { mainWindow: mainWindow as unknown as Electron.BrowserWindow },
+        views: {
+          getSettingsWebContents: () => null,
+          getSimulatorWindowWebContents: () => simWc as unknown as Electron.WebContents | null,
+        },
+      },
+    }
+  }
+
+  it('pushes toolbar state to BOTH windows — a detached toolbar whose state never updates snaps every control back', () => {
+    const simWc = makeWebContents()
+    const { mainWindow, ctx } = makeCtx(simWc)
+
+    createRendererNotifier(ctx).simulatorToolbarStateChanged({ ...STATE })
+
+    expect(mainWindow.webContents.send).toHaveBeenCalledWith(SimulatorChannel.ToolbarStateChanged, STATE)
+    expect(simWc.send).toHaveBeenCalledWith(SimulatorChannel.ToolbarStateChanged, STATE)
+  })
+
+  it('pushes the detached-flag change to both windows', () => {
+    const simWc = makeWebContents()
+    const { mainWindow, ctx } = makeCtx(simWc)
+
+    createRendererNotifier(ctx).simulatorDetachedChanged(true)
+
+    expect(mainWindow.webContents.send).toHaveBeenCalledWith(SimulatorChannel.DetachedChanged, true)
+    expect(simWc.send).toHaveBeenCalledWith(SimulatorChannel.DetachedChanged, true)
+  })
+
+  it('keeps pushing to the main window with no detached window, and never throws when its wc is gone', () => {
+    const simWc = makeWebContents()
+    const { mainWindow, ctx } = makeCtx(simWc)
+    const notifier = createRendererNotifier(ctx)
+
+    notifier.simulatorToolbarStateChanged({ ...STATE })
+    expect(mainWindow.webContents.send).toHaveBeenCalledTimes(1)
+    expect(simWc.send).toHaveBeenCalledTimes(1)
+
+    simWc.destroyed = true
+    expect(() => notifier.simulatorToolbarStateChanged({ ...STATE, zoom: 50 })).not.toThrow()
+    expect(mainWindow.webContents.send).toHaveBeenCalledTimes(2)
+    expect(simWc.send).toHaveBeenCalledTimes(1)
   })
 })
