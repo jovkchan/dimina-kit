@@ -158,12 +158,19 @@ export interface AuthService {
   restore(): Promise<AuthSession | null>
   /** 当前服务地址。 */
   baseUrl(): string
+  /**
+   * 切换登录服务地址（登录窗口里选环境 / 本地↔UAT↔正式）。
+   *
+   * token 与地址绑定，所以切换时丢弃当前会话并清掉落盘凭证 —— 否则会把一个
+   * 只对旧服务有效的 token 发到新环境去。地址没变时是 no-op（不会误登出）。
+   */
+  switchServer(baseUrl: string): void
   /** 上次登录的账号（用于回填登录框）；没有则返回空串。 */
   lastUsername(): string
 }
 
 export function createAuthService(opts: AuthServiceOptions): AuthService {
-  const baseUrl = normalizeBaseUrl(opts.baseUrl)
+  let baseUrl = normalizeBaseUrl(opts.baseUrl)
   const file = storagePath(opts)
   const lastUserFile = lastUserPath(opts)
   let session: AuthSession | null = null
@@ -232,6 +239,14 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
     current: () => session,
     baseUrl: () => baseUrl,
 
+    switchServer(next: string) {
+      const normalized = normalizeBaseUrl(next)
+      if (normalized === baseUrl) return
+      baseUrl = normalized
+      session = null
+      clearPersisted()
+    },
+
     lastUsername() {
       try {
         const data = JSON.parse(fs.readFileSync(lastUserFile, 'utf8')) as PersistedLastUser
@@ -262,7 +277,10 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
           deviceCode: DEVICE_CODE,
         })
       } catch (err) {
-        throw new Error(`无法连接服务（${baseUrl}）：${err instanceof Error ? err.message : String(err)}`)
+        throw new Error(
+          `无法连接服务（${baseUrl}）：${err instanceof Error ? err.message : String(err)}`,
+          { cause: err },
+        )
       }
 
       const token = extractToken(body)

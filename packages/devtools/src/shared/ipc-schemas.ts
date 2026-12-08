@@ -352,12 +352,43 @@ export const WorkbenchSettingsSaveSchema = z.tuple([
     }),
     theme: z.enum(['system', 'light', 'dark']),
     lastCreateBaseDir: z.union([z.string(), z.null()]),
+    server: z.looseObject({
+      profiles: z.array(
+        z.looseObject({
+          id: z.string().min(1),
+          label: z.string().min(1),
+          baseUrl: z.string().min(1),
+          mpsBaseUrl: z.string().optional(),
+        }),
+      ),
+      selectedId: z.union([z.string(), z.null()]),
+    }),
   }),
 ])
 
 /** workbenchSettings:setTheme — fixed enum of supported theme sources. */
 export const WorkbenchSettingsSetThemeSchema = z.tuple([
   z.enum(['system', 'light', 'dark']),
+])
+
+/**
+ * auth:saveServers — 服务端环境列表 + 选中项（登录窗口「维护」与设置页共用）。
+ *
+ * 地址在服务端侧会被 trim 并丢掉空 baseUrl 的条目，所以这里只做形状与长度约束：
+ * 一个明显非法的载荷（缺数组 / 条目没有 id）不该穿透到写盘。
+ */
+export const AuthSaveServersSchema = z.tuple([
+  z.looseObject({
+    profiles: z.array(
+      z.looseObject({
+        id: z.string().min(1),
+        label: z.string().min(1),
+        baseUrl: z.string().min(1),
+        mpsBaseUrl: z.string().optional(),
+      }),
+    ),
+    selectedId: z.union([z.string(), z.null()]),
+  }),
 ])
 
 /** settings:setVisible — boolean. */

@@ -26,6 +26,7 @@ import {
   createWorkbenchSenderPolicy,
 } from '../utils/sender-policy.js'
 import type { AppServices } from './app-services.js'
+import type { AuthService } from './auth/index.js'
 import { defaultAdapter } from './default-adapter.js'
 import {
   createRendererNotifier,
@@ -75,6 +76,15 @@ import { runtimeAssetPaths } from '../utils/paths.js'
  */
 export interface WorkbenchContext extends RuntimeContext {
   adapter: CompilationAdapter
+  /**
+   * jcgo 登录会话（应用级单例）。登录门未配置（单机 / 离线使用）时为 null。
+   *
+   * 新建小程序要靠它拿 Bearer token 去 mps 建应用 —— 与登录拿到的是同一个
+   * token，服务端直接读 jcgo 的 Redis session。
+   */
+  auth?: AuthService | null
+  /** mps（小程序发布管理）基址；单机模式下不设置。 */
+  mpsBaseUrl?: string
   /** Absolute path to the preload script loaded into the simulator webview */
   preloadPath: string
   /** Absolute path to the renderer dist directory */

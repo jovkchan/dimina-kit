@@ -5,6 +5,60 @@ import { DEFAULT_CDP_PORT } from '../../../shared/constants.js'
 
 export type ThemeSource = 'system' | 'dark' | 'light'
 
+/**
+ * 一个可切换的服务端环境。
+ *
+ * 主服务（jcgo）与 mps（小程序发布管理）在 UAT / 正式是**同一个网关**，mps 走
+ * `/mps` 前缀（前端也是这么调：`/japi/mps/v1/...`），所以 `mpsBaseUrl` 留空时
+ * 自动取 `{baseUrl}/mps`。本地调试两者分端口（8085 / 8092）且没有网关，才需要
+ * 单独填。
+ */
+export interface ServerProfile {
+  id: string
+  label: string
+  /** 主服务基址：登录 `/login`、`/getInfo` 等。 */
+  baseUrl: string
+  /** mps 基址；留空 = `{baseUrl}/mps`。 */
+  mpsBaseUrl?: string
+}
+
+export interface ServerSettings {
+  profiles: ServerProfile[]
+  /** 当前选中的环境 id；null 表示未选（回落到 env / 默认）。 */
+  selectedId: string | null
+}
+
+/** 本地调试的两条地址（mps 与主服务分端口）。 */
+export const LOCAL_SERVER_PROFILE: ServerProfile = {
+  id: 'local',
+  label: '本地',
+  baseUrl: 'http://127.0.0.1:8085',
+  mpsBaseUrl: 'http://127.0.0.1:8092',
+}
+
+/**
+ * 内置环境。UAT / 正式留了位置，域名确定后填进这两个常量即自动预置
+ * （留空则不生成该条目，避免同事选到一个空地址）。
+ */
+export const UAT_SERVER_BASE_URL = ''
+export const PROD_SERVER_BASE_URL = ''
+
+/** 全新安装的默认环境列表：开发包带「本地」，打包产物只带已配置的远端环境。 */
+export function defaultServerProfiles(opts: { includeLocal: boolean }): ServerProfile[] {
+  const out: ServerProfile[] = []
+  if (opts.includeLocal) out.push({ ...LOCAL_SERVER_PROFILE })
+  if (UAT_SERVER_BASE_URL) out.push({ id: 'uat', label: 'UAT', baseUrl: UAT_SERVER_BASE_URL })
+  if (PROD_SERVER_BASE_URL) out.push({ id: 'prod', label: '正式', baseUrl: PROD_SERVER_BASE_URL })
+  return out
+}
+
+/** `{主服务}/mps`，去重斜杠。 */
+export function resolveMpsBaseUrl(profile: Pick<ServerProfile, 'baseUrl' | 'mpsBaseUrl'>): string {
+  const explicit = (profile.mpsBaseUrl ?? '').trim()
+  if (explicit) return explicit.replace(/\/+$/, '')
+  return `${profile.baseUrl.trim().replace(/\/+$/, '')}/mps`
+}
+
 export interface WorkbenchSettings {
   cdp: {
     enabled: boolean
@@ -32,6 +86,8 @@ export interface WorkbenchSettings {
    * (Documents).
    */
   lastCreateBaseDir: string | null
+    /** 服务端环境列表 + 当前选中的环境。 */
+    server: ServerSettings
 }
 
 const DEFAULTS: WorkbenchSettings = {
@@ -50,6 +106,13 @@ const DEFAULTS: WorkbenchSettings = {
     autoReload: true,
   },
   theme: 'system',
+  server: {
+    // `loadWorkbenchSettings` replaces this with the platform-aware default
+    // (dev builds include 本地); the constant here only exists so the type has
+    // a value when the file is unreadable.
+    profiles: [],
+    selectedId: null,
+  },
   lastCreateBaseDir: null,
 }
 
@@ -97,6 +160,7 @@ export function loadWorkbenchSettings(): WorkbenchSettings {
         typeof data.lastCreateBaseDir === 'string'
           ? data.lastCreateBaseDir
           : DEFAULTS.lastCreateBaseDir,
+      server: parseServerSettings(data.server),
     }
   } catch {
     return {
@@ -105,8 +169,64 @@ export function loadWorkbenchSettings(): WorkbenchSettings {
       mcp: { ...DEFAULTS.mcp },
       compile: { ...DEFAULTS.compile },
       preview: { ...DEFAULTS.preview },
+      server: parseServerSettings(undefined),
     }
   }
+}
+
+/** 容错解析：非法条目丢弃，列表为空时回落到平台默认环境。 */
+function parseServerSettings(raw: unknown): ServerSettings {
+  const src = raw as { profiles?: unknown; selectedId?: unknown } | undefined
+  const list = Array.isArray(src?.profiles) ? (src.profiles as ServerProfile[]) : []
+  const profiles = sanitizeServerProfiles(list)
+  const effective = profiles.length > 0 ? profiles : defaultServerProfiles({ includeLocal: !app.isPackaged })
+  return {
+    profiles: effective,
+    selectedId: pickSelectedId(effective, typeof src?.selectedId === 'string' ? src.selectedId : null),
+  }
+}
+
+/**
+ * 清洗环境列表：丢掉 baseUrl 为空的条目、trim 地址、去重 id。
+ *
+ * 空 baseUrl 的条目一旦被选中，登录会打到一个空地址上（表现就是"点了没反应"），
+ * 所以宁可在写盘时丢掉，也不让它进列表。
+ */
+export function sanitizeServerProfiles(list: ServerProfile[]): ServerProfile[] {
+  const seen = new Set<string>()
+  const out: ServerProfile[] = []
+  for (const p of list) {
+    const id = (p?.id ?? '').trim()
+    const label = (p?.label ?? '').trim()
+    const baseUrl = (p?.baseUrl ?? '').trim()
+    if (!id || !label || !baseUrl || seen.has(id)) continue
+    seen.add(id)
+    const mpsBaseUrl = (p.mpsBaseUrl ?? '').trim()
+    out.push({ id, label, baseUrl, ...(mpsBaseUrl ? { mpsBaseUrl } : {}) })
+  }
+  return out
+}
+
+/** 选中项必须存在，否则落到第一个（没有环境则 null）。 */
+export function pickSelectedId(profiles: ServerProfile[], selectedId: string | null): string | null {
+  if (selectedId && profiles.some((p) => p.id === selectedId)) return selectedId
+  return profiles[0]?.id ?? null
+}
+
+/**
+ * 当前生效的服务端地址：选中的环境 → `{baseUrl}` / `{mps}`。
+ *
+ * 不是「两个独立配置」：UAT / 正式 是同一个网关，mps 走 `/mps` 前缀（与前端
+ * `/japi/mps/...` 一致）；只有本地调试因为分端口才显式给了 mps 地址。
+ */
+export function resolveServerEndpoints(
+  settings: WorkbenchSettings,
+): { authBaseUrl: string; mpsBaseUrl: string } | null {
+  const profile =
+    settings.server.profiles.find((p) => p.id === settings.server.selectedId) ??
+    settings.server.profiles[0]
+  if (!profile) return null
+  return { authBaseUrl: profile.baseUrl, mpsBaseUrl: resolveMpsBaseUrl(profile) }
 }
 
 export function saveWorkbenchSettings(settings: WorkbenchSettings): void {

@@ -126,17 +126,27 @@ export function ProjectCard({
   onEdit,
   onRemove,
   thumbnail,
+  metaOverride,
+  badge,
+  testId,
 }: {
   project: Project
   onOpen: (p: Project) => void
   /** Omitted by hosts that don't expose the edit dialog — the pencil is then hidden. */
   onEdit?: (p: Project) => void
-  onRemove: (p: Project) => void
+  /** Omitted for cards that aren't local records yet（服务端应用尚未绑定目录）。 */
+  onRemove?: (p: Project) => void
   thumbnail?: string | null
+  /** Overrides the last-opened line (e.g. 「未绑定」). */
+  metaOverride?: ReactNode
+  /** Small corner label — 与本地项目的差别只在这里。 */
+  badge?: string
+  testId?: string
 }) {
   return (
     <div
       data-qd-card
+      data-testid={testId}
       className="group relative flex flex-col min-w-[calc(var(--qd-card-w-ref)*1px)] w-full bg-surface border border-border rounded-[var(--qd-radius-xl)] overflow-hidden cursor-pointer transition-all duration-150 hover:border-[var(--qd-primary)] hover:shadow-[var(--qd-shadow-md)]"
       onClick={() => onOpen(p)}
     >
@@ -152,8 +162,13 @@ export function ProjectCard({
         iconUrl={p.iconUrl}
         name={p.name}
         path={p.path}
-        meta={formatLastOpened(p.lastOpened)}
+        meta={metaOverride ?? formatLastOpened(p.lastOpened)}
       />
+      {badge && (
+        <div className="absolute top-1.5 left-1.5 rounded-full bg-overlay px-2 py-0.5 text-[11px] text-text-secondary">
+          {badge}
+        </div>
+      )}
       {/* Stays in the DOM at all times — keyboard focus (Tab) has to reach
           these buttons, which a hover-gated mount would block. Visibility is
           CSS-only: opacity-0 by default, revealed by group-hover for pointer
@@ -174,18 +189,20 @@ export function ProjectCard({
             <Pencil className="size-3" aria-hidden="true" />
           </Button>
         )}
-        <Button
-          variant="danger"
-          size="icon-sm"
-          className="w-5 h-5 rounded-full bg-overlay text-text-secondary leading-none hover:text-status-error hover:bg-danger-bg"
-          onClick={(e) => {
-            e.stopPropagation()
-            onRemove(p)
-          }}
-          title="移除"
-        >
-          ×
-        </Button>
+        {onRemove && (
+          <Button
+            variant="danger"
+            size="icon-sm"
+            className="w-5 h-5 rounded-full bg-overlay text-text-secondary leading-none hover:text-status-error hover:bg-danger-bg"
+            onClick={(e) => {
+              e.stopPropagation()
+              onRemove(p)
+            }}
+            title="移除"
+          >
+            ×
+          </Button>
+        )}
       </div>
     </div>
   )

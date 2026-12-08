@@ -310,6 +310,16 @@ export const ProjectsChannel = {
   OpenEditDialog: 'projects:openEditDialog',
   /** Server-side scaffold + register (delegates to create-project-service). */
   Create: 'projects:create',
+  /**
+   * 我负责的服务端应用（mps `/v1/dev/app/list`），用于项目列表"服务端有、本地
+   * 没拉取"的对账；未登录或服务端不可达时返回空数组。
+   */
+  ListRemote: 'projects:listRemote',
+  /**
+   * 把服务端应用绑定到本地源码目录（写 `project.config.json` 的 appid 并登记）。
+   * 入参 `{ appId, dirPath }`，返回 Project —— 绑定后就是普通项目。
+   */
+  BindRemote: 'projects:bindRemote',
   /** Default values used to pre-fill the create-project dialog (baseDir). */
   GetCreateDefaults: 'projects:getCreateDefaults',
 } as const
@@ -356,6 +366,16 @@ export const AuthChannel = {
   GetSession: 'auth:getSession',
   /** 上次登录的账号，用于回填登录框。 */
   GetLastUsername: 'auth:getLastUsername',
+  /**
+   * 服务端环境（本地 / UAT / 正式）。登录窗口在**登录前**就要能选和维护，
+   * 所以这几个通道在登录门阶段单独注册，不依赖任何窗口 context。
+   */
+  GetServers: 'auth:getServers',
+  SaveServers: 'auth:saveServers',
+  /** 打开「服务端环境维护」小窗口（登录页的「维护」按钮）。 */
+  OpenServersWindow: 'auth:openServersWindow',
+  /** 环境列表/选中项已变化（维护窗口保存后推给登录页等）。 */
+  ServersChanged: 'auth:serversChanged',
   SessionChanged: 'auth:sessionChanged',
 } as const
 

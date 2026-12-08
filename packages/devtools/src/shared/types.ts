@@ -275,7 +275,17 @@ export interface ProjectTemplate {
  */
 export interface CreateProjectInput {
   name: string
-  path: string
+  /**
+   * 项目放在哪个父目录下。实际目录由主进程决定：服务端新建应用后用返回的
+   * appId 做目录名（`<parentDir>/<appId>`），这样后台应用与本地目录一一对应；
+   * 单机模式没有 appId 时退化为项目名 slug。
+   */
+  parentDir?: string
+  /**
+   * 明确的目标目录，宿主自带创建对话框时使用。给了就不再拼父目录。
+   * 内置对话框只用 `parentDir`。
+   */
+  path?: string
   templateId?: string
   extra?: Record<string, unknown>
 }
@@ -312,6 +322,12 @@ export interface WorkbenchAppConfig extends WorkbenchConfig {
    * DEV 直连 `http://localhost:8085`，PROD 走网关（如 `https://api.example.com/japi`）。
    */
   authBaseUrl?: string
+  /**
+   * mps（小程序发布管理）服务基址。UAT / 正式与主服务同一个网关，默认取
+   * `{authBaseUrl}/mps`；本地调试 mps 在 8092、主服务在 8085，需要显式指定。
+   * 未设置时由 `main/index.ts` 按设置里的环境解析。
+   */
+  mpsBaseUrl?: string
   /** Enable or disable built-in IPC module groups. Defaults to all enabled. */
   modules?: Partial<Record<BuiltinModuleId, boolean>>
   /** Window sizing overrides for the project-list window. */

@@ -54,6 +54,7 @@ function makeFixtureTemplate(): string {
 function makeCtx(injected: Partial<{
   templates: import('./types.js').ProjectTemplate[]
   provider: import('./types.js').ProjectsProvider
+  createRemoteApp: (name: string) => Promise<string>
 }> = {}) {
   const addProject = vi.fn((p: string) => ({
     name: 'fake-from-provider',
@@ -71,6 +72,7 @@ function makeCtx(injected: Partial<{
       injected.templates ??
       ([{ id: 'blank', name: 'Blank' }] as import('./types.js').ProjectTemplate[]),
     projectsProvider: provider,
+    ...(injected.createRemoteApp ? { createRemoteApp: injected.createRemoteApp } : {}),
     addProjectSpy: addProject,
   }
 }
@@ -359,5 +361,126 @@ describe('createProject — async copy avoids fs.cpSync native fast path', () =>
     } finally {
       cpAsyncSpy.mockRestore()
     }
+  })
+})
+
+describe('createProject — 服务端应用登记（新建 = 后台新增一个 appId）', () => {
+  function fixtureCtx(createRemoteApp: (name: string) => Promise<string>) {
+    const fixture = makeFixtureTemplate()
+    return makeCtx({
+      templates: [
+        { id: 'blank', name: 'Blank', source: { type: 'directory', path: fixture } },
+      ],
+      createRemoteApp,
+    })
+  }
+
+  it('先建服务端应用，把返回的 appId 写进 project.config.json', async () => {
+    const target = path.join(makeTmpDir(), 'new')
+    const createRemoteApp = vi.fn(async (_name: string) => 'jymp0123456789abcdef')
+    const ctx = fixtureCtx(createRemoteApp)
+
+    await createProject({ name: '  看板 App  ', path: target, templateId: 'blank' }, ctx)
+
+    expect(createRemoteApp).toHaveBeenCalledTimes(1)
+    expect(createRemoteApp.mock.calls[0]![0], '发给服务端的名称要 trim').toBe('看板 App')
+    const cfg = JSON.parse(fs.readFileSync(path.join(target, 'project.config.json'), 'utf-8'))
+    expect(cfg.appid, 'appId 是编译/上传读取的真源').toBe('jymp0123456789abcdef')
+    expect(cfg.projectname).toBe(encodeURIComponent('看板 App'))
+  })
+
+  it('服务端失败就不落本地目录（不留"本地有、服务端没有"的项目）', async () => {
+    const target = path.join(makeTmpDir(), 'new')
+    const ctx = fixtureCtx(async () => {
+      throw new Error('服务端返回 HTTP 500')
+    })
+
+    await expect(
+      createProject({ name: 'My App', path: target, templateId: 'blank' }, ctx),
+    ).rejects.toThrow(/HTTP 500/)
+    expect(fs.existsSync(target), '服务端失败后不应创建目标目录').toBe(false)
+  })
+
+  it('单机模式（没有服务端登记）保留模板自带的 appid', async () => {
+    const target = path.join(makeTmpDir(), 'new')
+    const fixture = makeFixtureTemplate()
+    const ctx = makeCtx({
+      templates: [
+        { id: 'blank', name: 'Blank', source: { type: 'directory', path: fixture } },
+      ],
+    })
+
+    await createProject({ name: 'My App', path: target, templateId: 'blank' }, ctx)
+
+    const cfg = JSON.parse(fs.readFileSync(path.join(target, 'project.config.json'), 'utf-8'))
+    expect(cfg.appid).toBe('wxplaceholder')
+  })
+})
+
+describe('createProject — 父目录模式：目录名就是 appId', () => {
+  function fixtureCtx(
+    createRemoteApp?: (name: string) => Promise<string>,
+  ) {
+    const fixture = makeFixtureTemplate()
+    return makeCtx({
+      templates: [
+        { id: 'blank', name: 'Blank', source: { type: 'directory', path: fixture } },
+      ],
+      ...(createRemoteApp ? { createRemoteApp } : {}),
+    })
+  }
+
+  it('在 <父目录>/<appId> 下落项目，appid 与目录名一致', async () => {
+    const parentDir = makeTmpDir()
+    const ctx = fixtureCtx(async () => 'jymp2e6cd25d25f55ef4')
+
+    const project = await createProject(
+      { name: '看板 App', parentDir, templateId: 'blank' },
+      ctx,
+    )
+
+    const expected = path.join(parentDir, 'jymp2e6cd25d25f55ef4')
+    expect(project.path).toBe(expected)
+    expect(fs.existsSync(path.join(expected, 'app.json'))).toBe(true)
+    const cfg = JSON.parse(fs.readFileSync(path.join(expected, 'project.config.json'), 'utf-8'))
+    expect(cfg.appid).toBe('jymp2e6cd25d25f55ef4')
+    expect(cfg.projectname).toBe(encodeURIComponent('看板 App'))
+  })
+
+  it('单机模式没有 appId 时退化成项目名 slug 作为目录名', async () => {
+    const parentDir = makeTmpDir()
+    const ctx = fixtureCtx()
+
+    const project = await createProject(
+      { name: 'My / Bad : App', parentDir, templateId: 'blank' },
+      ctx,
+    )
+
+    expect(project.path).toBe(path.join(parentDir, 'My-Bad-App'))
+    expect(fs.existsSync(path.join(parentDir, 'My-Bad-App', 'app.json'))).toBe(true)
+  })
+
+  it('父目录不存在时直接拒绝，且不调用服务端（不留下后台孤儿应用）', async () => {
+    const parentDir = path.join(makeTmpDir(), 'missing')
+    const createRemoteApp = vi.fn(async () => 'jymp-should-not-happen')
+    const ctx = fixtureCtx(createRemoteApp)
+
+    await expect(
+      createProject({ name: 'My App', parentDir, templateId: 'blank' }, ctx),
+    ).rejects.toThrow(/Parent directory does not exist/)
+    expect(createRemoteApp, '参数错误不该先建后台应用').not.toHaveBeenCalled()
+  })
+
+  it('父目录位置已被同名非空目录占用时拒绝覆盖', async () => {
+    const parentDir = makeTmpDir()
+    const occupied = path.join(parentDir, 'jymp-taken')
+    fs.mkdirSync(occupied)
+    fs.writeFileSync(path.join(occupied, 'keep.txt'), 'hi')
+    const ctx = fixtureCtx(async () => 'jymp-taken')
+
+    await expect(
+      createProject({ name: 'My App', parentDir, templateId: 'blank' }, ctx),
+    ).rejects.toThrow(/not empty/i)
+    expect(fs.readFileSync(path.join(occupied, 'keep.txt'), 'utf-8')).toBe('hi')
   })
 })

@@ -15,6 +15,8 @@ export function ProjectList({
   onEdit,
   onRemove,
   thumbnails,
+  remoteApps,
+  onBindRemote,
 }: {
   projects: Project[]
   /** Currently selected sidebar category — drives the page title and create-card label. */
@@ -31,6 +33,14 @@ export function ProjectList({
   onEdit?: (p: Project) => void
   onRemove: (p: Project) => void
   thumbnails?: Record<string, string | null>
+  /**
+   * 服务端上「我负责的应用」里、本地还没有对应目录的那些。与本地项目用同一种卡片
+   * 呈现（多一个「未绑定」角标），点击进入"选目录 + 绑定"：绑定后 appid 就写进
+   * 该目录的 project.config.json，appid 仍是唯一事实来源，不另建映射表。
+   */
+  remoteApps?: { appId: string; name: string }[]
+  /** 点击「未绑定」的服务端应用：选目录并绑定（主进程写 appid + 登记）。 */
+  onBindRemote?: (app: { appId: string; name: string }) => void
 }) {
   const [search, setSearch] = useState('')
   const filtered = useMemo(() => {
@@ -45,6 +55,8 @@ export function ProjectList({
 
   const handleCreate = onCreate ?? (() => {})
   const noMatch = projects.length > 0 && filtered.length === 0
+  const localAppIds = new Set(projects.map((p) => p.appId).filter(Boolean) as string[])
+  const notPulled = (remoteApps ?? []).filter((app) => !localAppIds.has(app.appId))
 
   return (
     <div className="flex flex-col h-screen bg-bg">
@@ -98,6 +110,20 @@ export function ProjectList({
                 onEdit={onEdit}
                 onRemove={onRemove}
                 thumbnail={thumbnails?.[p.path]}
+              />
+            ))}
+            {/*
+              服务端有、本机还没有目录的服务端应用，用同一张卡片同一种布局呈现，
+              只多一个「未绑定」角标；点击进入"选目录 + 绑定"。
+            */}
+            {notPulled.map((app) => (
+              <ProjectCard
+                key={`remote-${app.appId}`}
+                project={{ name: app.name || app.appId, path: app.appId, appId: app.appId }}
+                onOpen={() => onBindRemote?.(app)}
+                metaOverride="未绑定 · 点击选择源码目录"
+                badge="未绑定"
+                testId="remote-app-card"
               />
             ))}
           </div>

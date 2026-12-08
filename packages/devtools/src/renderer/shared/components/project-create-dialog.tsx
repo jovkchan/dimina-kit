@@ -1,15 +1,19 @@
 /**
- * Built-in "新建小程序" dialog. Two independent inputs (项目名 + 目录) plus a
+ * Built-in "新建小程序" dialog. Two independent inputs (项目名 + 父目录) plus a
  * template-card grid. Renders nothing when `open` is false so the parent
  * can mount it unconditionally.
  *
- * The directory field is *suggested* from the project name + a base
- * directory (last-used parent, or platform default). It stays in sync with
- * the name until the user manually edits the path or picks a directory
- * with 浏览; from then on it's pinned and stops following the name.
+ * The dialog collects the **parent** directory, not the final one: the project
+ * directory is named after the appId the server assigns when the app is created
+ * (`<父目录>/<appId>`), so the exact path can't exist yet while the dialog is
+ * open. The hint under the field spells that out instead of pretending to know
+ * the name.
+ *
+ * 父目录 is seeded from `defaultBaseDir` (last-used parent, or platform
+ * default) and is otherwise the user's own choice via 浏览.
  */
 import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/shared/components/ui/button'
 import { Input } from '@/shared/components/ui/input'
 import {
@@ -30,38 +34,17 @@ export interface ProjectCreateDialogProps {
   open: boolean
   templates: ProjectTemplateInfo[]
   /**
-   * Parent directory used to compose the suggested target path. If empty,
-   * the dialog suggests just the project-name slug (the user must point
-   * 浏览 at a real location). Provide an absolute path on macOS/Linux.
+   * 父目录初始值（上次创建用的父目录，或平台默认位置）。为空时用户必须
+   * 用「浏览」指一个真实位置。
    */
   defaultBaseDir?: string
   onSubmit: (input: {
     name: string
-    path: string
+    parentDir: string
     templateId: string
   }) => void
   onCancel: () => void
   onBrowse: () => Promise<string | null>
-}
-
-/**
- * Project-name → directory-name. Strips characters that aren't safe in a
- * filesystem segment on the common platforms (macOS/Linux/Windows). Keeps
- * CJK and unicode letters; collapses whitespace and runs of separators.
- */
-export function slugifyDirName(name: string): string {
-  return name
-    .trim()
-    .replace(/[\\/:*?"<>|]+/g, '-')
-    .replace(/\s+/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^[-.]+|[-.]+$/g, '')
-}
-
-function joinBase(base: string, leaf: string): string {
-  if (!leaf) return ''
-  if (!base) return leaf
-  return base.endsWith('/') ? `${base}${leaf}` : `${base}/${leaf}`
 }
 
 export function ProjectCreateDialog(
@@ -69,14 +52,10 @@ export function ProjectCreateDialog(
 ): React.ReactElement | null {
   const { open, templates, defaultBaseDir, onSubmit, onCancel, onBrowse } = props
   const [name, setName] = useState('')
-  const [path, setPath] = useState('')
+  const [parentDir, setParentDir] = useState(defaultBaseDir ?? '')
   const [templateId, setTemplateId] = useState<string>(
     templates[0]?.id ?? 'blank',
   )
-  // `path` keeps following `name` until the user edits the path directly
-  // (typing or 浏览). The ref avoids re-renders that an extra state would
-  // cause when name changes rapidly.
-  const manualPathRef = useRef(false)
 
   // Re-seed the default template selection whenever the supplied catalog
   // changes (e.g. host injected a new list). If the current selection is
@@ -92,37 +71,20 @@ export function ProjectCreateDialog(
   useEffect(() => {
     if (open) {
       setName('')
-      setPath('')
-      manualPathRef.current = false
+      setParentDir(defaultBaseDir ?? '')
     }
-  }, [open])
+  }, [open, defaultBaseDir])
 
-  const canSubmit = name.trim().length > 0 && path.trim().length > 0
-
-  function handleNameChange(next: string) {
-    setName(next)
-    if (!manualPathRef.current) {
-      const slug = slugifyDirName(next)
-      setPath(slug ? joinBase(defaultBaseDir ?? '', slug) : '')
-    }
-  }
-
-  function handlePathChange(next: string) {
-    manualPathRef.current = true
-    setPath(next)
-  }
+  const canSubmit = name.trim().length > 0 && parentDir.trim().length > 0
 
   async function handleBrowse() {
     const picked = await onBrowse()
-    if (picked) {
-      manualPathRef.current = true
-      setPath(picked)
-    }
+    if (picked) setParentDir(picked)
   }
 
   function handleSubmit() {
     if (!canSubmit) return
-    onSubmit({ name: name.trim(), path: path.trim(), templateId })
+    onSubmit({ name: name.trim(), parentDir: parentDir.trim(), templateId })
   }
 
   return (
@@ -138,20 +100,20 @@ export function ProjectCreateDialog(
             <Input
               aria-label="项目名"
               value={name}
-              onChange={(e) => handleNameChange(e.target.value)}
+              onChange={(e) => setName(e.target.value)}
               placeholder="My App"
               className="h-8"
             />
           </label>
 
           <label className="flex flex-col gap-2 text-[13px]">
-            <span className="font-medium text-text">目录</span>
+            <span className="font-medium text-text">父目录</span>
             <div className="flex gap-2">
               <Input
-                aria-label="目录"
-                value={path}
-                onChange={(e) => handlePathChange(e.target.value)}
-                placeholder="/absolute/path/to/dir"
+                aria-label="父目录"
+                value={parentDir}
+                onChange={(e) => setParentDir(e.target.value)}
+                placeholder="选择项目所在的父目录"
                 className="flex-1 h-8"
               />
               <Button
@@ -163,6 +125,12 @@ export function ProjectCreateDialog(
                 浏览
               </Button>
             </div>
+            <span className="text-[12px] leading-4 text-text-secondary">
+              项目目录由服务端应用 id 命名：
+              {parentDir.trim()
+                ? `${parentDir.trim().replace(/[\\/]+$/, '')}/<appId>`
+                : '<父目录>/<appId>'}
+            </span>
           </label>
 
           <div className="flex flex-col gap-2 text-[13px]">

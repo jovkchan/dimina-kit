@@ -13,6 +13,16 @@ import type {
 } from '../../shared/simulator-ui.js'
 import type { SimulatorApiHandler } from '../services/simulator/custom-apis.js'
 import { rendererDir as defaultRendererDir } from '../utils/paths.js'
+import {
+  loadWorkbenchSettings,
+  pickSelectedId,
+  resolveMpsBaseUrl,
+  resolveServerEndpoints,
+  sanitizeServerProfiles,
+  saveWorkbenchSettings,
+} from '../services/settings/index.js'
+import { registerAuthServerHandlers, type AuthServerBridge, type AuthServersState } from '../ipc/auth.js'
+import { createServerSettingsWindow } from '../windows/server-settings-window/index.js'
 // eslint-disable-next-line no-restricted-syntax -- grandfathered(workbench-context): shrink-only
 import type { WorkbenchContext } from '../services/workbench-context.js'
 import { createAppServices, registerTrustedWindow } from '../services/app-services.js'
@@ -32,7 +42,7 @@ import { setupSimulatorSessionPolicy } from '../services/views/simulator-session
 import { setupCompileWorkerStandby } from '../services/compile-standby.js'
 import { installThemeBackgroundSync } from '../utils/theme.js'
 import { isAppQuitting } from './lifecycle.js'
-import { loadWorkbenchSettings, applyTheme } from '../services/settings/index.js'
+import { applyTheme } from '../services/settings/index.js'
 import type { AutomationServer } from '../services/automation/index.js'
 import { SHARED_MINIAPP_PARTITION } from '../services/views/miniapp-partition.js'
 import { setupSimulatorTempFiles } from '../services/simulator-temp-files/index.js'
@@ -129,6 +139,82 @@ function registerWorkbenchIpc(
 }
 
 /**
+ * 服务端环境桥：登录窗口（登录前）与设置页（登录后）都通过它读写环境列表。
+ *
+ * 写操作一次做三件事，顺序不能反：
+ *  1. 落盘（下次启动直接用）；
+ *  2. `auth.switchServer` 换登录地址并丢弃旧会话（token 与地址绑定）；
+ *  3. 返回生效中的两个基址，调用方据此更新 context（mps 地址）。
+ */
+function createServerBridge(auth: AuthService): AuthServerBridge {
+  return {
+    get() {
+      const settings = loadWorkbenchSettings()
+      const endpoints = resolveServerEndpoints(settings) ?? {
+        authBaseUrl: auth.baseUrl(),
+        mpsBaseUrl: resolveMpsBaseUrl({ baseUrl: auth.baseUrl() }),
+      }
+      return {
+        profiles: settings.server.profiles,
+        selectedId: settings.server.selectedId,
+        ...endpoints,
+      }
+    },
+    save(input) {
+      const settings = loadWorkbenchSettings()
+      const profiles = sanitizeServerProfiles(input.profiles)
+      const selectedId = pickSelectedId(profiles, input.selectedId)
+      saveWorkbenchSettings({ ...settings, server: { profiles, selectedId } })
+      const endpoints = resolveServerEndpoints(loadWorkbenchSettings()) ?? {
+        authBaseUrl: auth.baseUrl(),
+        mpsBaseUrl: resolveMpsBaseUrl({ baseUrl: auth.baseUrl() }),
+      }
+      auth.switchServer(endpoints.authBaseUrl)
+      return { profiles, selectedId, ...endpoints }
+    },
+  }
+}
+
+/** 环境变化推给所有窗口：登录页的下拉据此刷新。 */
+function broadcastServers(state: AuthServersState): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) continue
+    win.webContents.send(AuthChannel.ServersChanged, state)
+  }
+}
+
+/** 单实例：重复点「维护」只聚焦已有的小窗。 */
+let serverSettingsWindow: BrowserWindow | null = null
+
+/**
+ * 打开服务端环境维护小窗（登录页「维护」）。
+ *
+ * 该窗口的 IPC 用自己的一份 registry（sender 仅限本窗口），关闭即释放 —— 维护
+ * 窗口在登录前就存在，不能借用任何"登录后才注册"的应用级通道。
+ */
+function openServerSettingsWindow(
+  auth: AuthService,
+  rendererDir: string,
+  parent: BrowserWindow,
+  servers: AuthServerBridge,
+): void {
+  if (serverSettingsWindow && !serverSettingsWindow.isDestroyed()) {
+    serverSettingsWindow.focus()
+    return
+  }
+  const win = createServerSettingsWindow(rendererDir, parent)
+  serverSettingsWindow = win
+  const registry = new IpcRegistry((sender) => sender === win.webContents)
+  // 维护窗口只改环境，不涉及登录态本身；会话广播传空实现即可（真正的广播由
+  // 登录窗口那份 registry 负责）。
+  registerAuthServerHandlers(registry, auth, servers, () => {}, { broadcastServers })
+  win.once('closed', () => {
+    void registry.dispose()
+    if (serverSettingsWindow === win) serverSettingsWindow = null
+  })
+}
+
+/**
  * 显示登录窗口并等待登录成功。
  *
  * 登录 IPC 在这里临时注册（而不是走 `registerWorkbenchIpc`）：此时还没有任何
@@ -141,6 +227,7 @@ async function waitForLogin(
   auth: AuthService,
   rendererDir: string,
   appRegistry: DisposableRegistry,
+  servers?: AuthServerBridge,
 ): Promise<void> {
   const loginWindow = createLoginWindow(rendererDir)
   const broadcast = (session: AuthSession | null): void => {
@@ -154,6 +241,13 @@ async function waitForLogin(
     const registry = new IpcRegistry((sender) => sender === loginWindow.webContents)
     registry.handle(AuthChannel.GetSession, () => auth.current())
     registry.handle(AuthChannel.GetLastUsername, () => auth.lastUsername())
+    // 登录前也要能选/维护服务端环境：同一套校验与切换逻辑（见 registerAuthServerHandlers）。
+    if (servers) {
+      registerAuthServerHandlers(registry, auth, servers, broadcast, {
+        openServersWindow: () => openServerSettingsWindow(auth, rendererDir, loginWindow, servers),
+        broadcastServers,
+      })
+    }
     registry.handle(AuthChannel.Login, async (_event, credentials: unknown) => {
       const input = credentials as { username?: unknown; password?: unknown } | null
       const session = await auth.login({
@@ -309,16 +403,23 @@ export async function createDevtoolsRuntime(
   const auth = config.authBaseUrl
     ? createAuthService({ baseUrl: config.authBaseUrl })
     : null
+  const serverBridge = auth ? createServerBridge(auth) : undefined
   if (auth) {
     // 上次的会话还在（且服务端仍认）就直接跳过登录窗口。
     await auth.restore()
     if (!auth.current()) {
-      await waitForLogin(auth, rendererDir, appRegistry)
+      await waitForLogin(auth, rendererDir, appRegistry, serverBridge)
     }
   }
 
   const launcher = createLauncherWindow({ config, rendererDir, appServices, router })
   const { window: mainWindow, context } = launcher
+  // 服务端对接的三个依赖挂在应用级 context 上：登录会话（主进程单例）+ mps 基址。
+  // 单机模式（未配 authBaseUrl）时 auth 为 null，新建走纯本地路径。
+  // mps 地址每次按当前设置重新解析：登录窗口里可能刚切换过环境，config 里那份
+  // 是启动时的快照，已经过期。
+  context.auth = auth
+  context.mpsBaseUrl = resolveServerEndpoints(loadWorkbenchSettings())?.mpsBaseUrl ?? config.mpsBaseUrl
   const projectList = createProjectListSurface({ window: mainWindow, context })
 
   registerWorkbenchIpc(config, router, context, mainWindow, appRegistry)
@@ -329,6 +430,7 @@ export async function createDevtoolsRuntime(
     appRegistry.add(registerAuthIpc({
       auth,
       senderPolicy: (sender) => router.resolve(sender) !== null,
+      servers: serverBridge,
       broadcast: (session) => {
         for (const win of BrowserWindow.getAllWindows()) {
           if (win.isDestroyed() || win.webContents.isDestroyed()) continue

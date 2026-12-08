@@ -20,6 +20,7 @@ const project: Project = { name: 'Alpha', path: '/abs/alpha', lastOpened: null }
 
 const api = vi.hoisted(() => ({
   listProjects: vi.fn(),
+  listRemoteProjects: vi.fn(() => Promise.resolve([])),
   getThumbnail: vi.fn(),
   getBranding: vi.fn(),
   onWindowNavigateBack: vi.fn(() => () => {}),

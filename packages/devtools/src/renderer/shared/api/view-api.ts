@@ -238,7 +238,8 @@ export interface ProjectCreateShowPayload {
 
 export interface ProjectCreateSubmitPayload {
   name: string
-  path: string
+  /** 父目录：实际目录由主进程按 `<parentDir>/<appId>` 决定。 */
+  parentDir: string
   templateId: string
 }
 

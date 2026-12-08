@@ -16,6 +16,8 @@ import { IpcRegistry } from '../utils/ipc-registry.js'
 import { toIpcContextSource, type IpcInput } from '../utils/ipc-context-source.js'
 import { sanitizeTemplates } from '../services/projects/templates.js'
 import { createProject } from '../services/projects/create-project-service.js'
+import { bindProjectToApp } from '../services/projects/bind-project.js'
+import { createMpsAppCreator } from '../services/mps/index.js'
 import type { CreateProjectInput } from '../services/projects/types.js'
 import {
   loadWorkbenchSettings,
@@ -33,6 +35,8 @@ export type ProjectsIpcCtx = Pick<
   | 'customEditProjectDialog'
   | 'notify'
   | 'views'
+  | 'auth'
+  | 'mpsBaseUrl'
 >
 
 export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable {
@@ -143,11 +147,24 @@ export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable
         throw new Error('projects:create expects a CreateProjectInput object')
       }
       const input = raw as CreateProjectInput
+      // 新建 = 服务端新增一个 appId。登录门启用时必须先拿到会话；单机模式
+      // （ctx.auth 为 null）才允许纯本地创建。
+      let createRemoteApp: ((name: string) => Promise<string>) | undefined
+      if (ctx.auth) {
+        const session = ctx.auth.current()
+        if (!session) throw new Error('未登录，无法在服务端创建应用')
+        const creator = createMpsAppCreator({
+          baseUrl: ctx.mpsBaseUrl ?? `${ctx.auth.baseUrl()}/mps`,
+          token: session.token,
+        })
+        createRemoteApp = (name: string) => creator.createApp(name)
+      }
       let project
       try {
         project = await createProject(input, {
           templates: ctx.projectTemplates ?? [],
           projectsProvider: ctx.projectsProvider,
+          createRemoteApp,
         })
       } catch (err) {
         // Mirror the Add flow: surface scaffold failures (invalid name,
@@ -163,11 +180,15 @@ export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable
         })
         throw err
       }
-      // Remember the parent of the just-created project so the next open of
-      // the create dialog pre-fills its directory under the same workspace.
+      // Remember the parent directory so the next open of the create dialog
+      // pre-fills it — the dialog now collects the parent, not the full path.
       try {
         const settings = loadWorkbenchSettings()
-        const newBase = path.dirname(input.path)
+        const newBase = input.parentDir?.trim()
+          ? input.parentDir.trim()
+          : input.path
+            ? path.dirname(input.path)
+            : ''
         if (newBase && settings.lastCreateBaseDir !== newBase) {
           saveWorkbenchSettings({ ...settings, lastCreateBaseDir: newBase })
         }
@@ -175,6 +196,36 @@ export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable
         console.warn('[projects:create] failed to persist lastCreateBaseDir', err)
       }
       return project
+    })
+    // 我负责的服务端应用：登录了才查，未登录返回空数组（列表本身不报错）。
+    .handleRouted(ProjectsChannel.ListRemote, async (ctx) => {
+      const session = ctx.auth?.current()
+      if (!session) return []
+      const creator = createMpsAppCreator({
+        baseUrl: ctx.mpsBaseUrl ?? `${ctx.auth!.baseUrl()}/mps`,
+        token: session.token,
+      })
+      try {
+        return await creator.listApps()
+      } catch (err) {
+        // 列表对账是"锦上添花"：服务端不可达时不要挡住本地项目列表。
+        console.warn('[projects:listRemote] failed:', err)
+        return []
+      }
+    })
+    .handleRouted(ProjectsChannel.BindRemote, async (ctx, _event, ...args: unknown[]) => {
+      const [raw] = args
+      if (!raw || typeof raw !== 'object') {
+        throw new Error('projects:bindRemote expects { appId, dirPath }')
+      }
+      const input = raw as { appId?: unknown; dirPath?: unknown }
+      return await bindProjectToApp(
+        {
+          appId: typeof input.appId === 'string' ? input.appId : '',
+          dirPath: typeof input.dirPath === 'string' ? input.dirPath : '',
+        },
+        { projectsProvider: ctx.projectsProvider },
+      )
     })
     .handleRouted(ProjectsChannel.GetCreateDefaults, () => {
       // Fallback chain: persisted last parent → user's Documents → home.

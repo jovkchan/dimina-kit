@@ -22,6 +22,13 @@ export type { ProjectType }
 export interface Project {
   name: string
   path: string
+  /**
+   * 服务端应用 id（`project.config.json` 的 `appid`）。
+   *
+   * 每次 `listProjects` 都从项目自身配置重新读，配置才是唯一真源；记录里的值是
+   * 上一次读到的快照，仅用于列表展示与服务端应用对账。
+   */
+  appId?: string
   lastOpened?: string | null
   compileConfig?: CompileConfig
   /** Absent on projects added before mini-game support — treat as 'miniprogram'. */
@@ -160,7 +167,17 @@ function save(projects: Project[]): void {
 }
 
 export function listProjects(): Project[] {
-  return load()
+  // appId 从项目自身配置读（新建时写入的真源），不依赖记录里可能是旧值的字段。
+  return load().map((p) => {
+    const appId = readProjectAppId(p.path)
+    return appId && appId !== p.appId ? { ...p, appId } : p
+  })
+}
+
+/** `project.config.json` 的 `appid`；没有则 undefined。 */
+function readProjectAppId(dirPath: string): string | undefined {
+  const raw = readProjectConfig(dirPath).appid
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined
 }
 
 export function validateProjectDir(dirPath: string): string | null {

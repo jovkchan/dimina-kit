@@ -4,6 +4,20 @@ import { invoke, invokeStrict, on, send } from './ipc-transport'
 
 export type ThemeSource = 'system' | 'dark' | 'light'
 
+/** 一个可切换的服务端环境（主服务 + 可选的 mps 基址）。 */
+export interface ServerProfileValue {
+  id: string
+  label: string
+  baseUrl: string
+  /** 留空 = `{baseUrl}/mps`（UAT / 正式同一网关）；本地调试才单独填。 */
+  mpsBaseUrl?: string
+}
+
+export interface ServerSettingsValue {
+  profiles: ServerProfileValue[]
+  selectedId: string | null
+}
+
 export interface CdpSettings {
   enabled: boolean
   port: number
@@ -34,6 +48,8 @@ export interface WorkbenchSettingsValue {
    * `saveWorkbenchSettings({ ...settings })` before `getWorkbenchSettings()`
    * backfills is not rejected for a missing field. Round-tripped untouched. */
   lastCreateBaseDir: string | null
+  /** 服务端环境列表 + 当前选中项（登录与新建应用都走它）。 */
+  server: ServerSettingsValue
 }
 
 export interface CdpStatus {

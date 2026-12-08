@@ -21,6 +21,8 @@ export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = {
 export interface Project {
   name: string
   path: string
+  /** 服务端应用 id（来自 `project.config.json` 的 `appid`），用于与服务端应用对账。 */
+  appId?: string
   lastOpened?: string | null
   /** Absent on projects added before mini-game support — treat as 'miniprogram'. */
   type?: ProjectType

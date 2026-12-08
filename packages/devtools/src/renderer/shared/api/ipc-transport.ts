@@ -42,6 +42,15 @@ export function invokeStrict<T = void>(channel: string, ...args: unknown[]): Pro
   return getIpc().invoke<T>(channel, ...args)
 }
 
+/**
+ * Electron 会把 IPC 抛错包成 `Error invoking remote method 'auth:login': Error: xxx`，
+ * 直接显示给用户太长；只留业务消息本身。
+ */
+export function readableIpcError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  return raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
+}
+
 /** Fire-and-forget one-way send. */
 export function send(channel: string, ...args: unknown[]): void {
   getIpc().send(channel, ...args)

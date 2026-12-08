@@ -2,12 +2,14 @@ import { useState, useEffect } from 'react'
 import { ProjectListScreen } from '@/modules/main/features/project-list/project-list-screen'
 import {
   addProject,
+  bindRemoteProject,
   chooseProjectDirectory,
   createProject,
   getBranding,
   getCreateProjectDefaults,
   getThumbnail,
   listProjects,
+  listRemoteProjects,
   listTemplates,
   onProjectCreateSubmitted,
   onWindowNavigateBack,
@@ -15,6 +17,7 @@ import {
   openCreateProjectDialog,
   openEditProjectDialog,
   openProjectWindow,
+  readableIpcError,
   removeProject,
   showProjectCreateDialog,
   updateProject,
@@ -24,6 +27,7 @@ import type { Project, ProjectPatch } from '@/shared/types'
 
 export default function Main() {
   const [projectList, setProjectList] = useState<Project[]>([])
+  const [remoteApps, setRemoteApps] = useState<{ appId: string; name: string }[]>([])
   const [thumbnails, setThumbnails] = useState<Record<string, string | null>>({})
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
@@ -31,6 +35,13 @@ export default function Main() {
 
   async function loadProjects() {
     setProjectList(await listProjects())
+    // 服务端应用只用于与本地项目对账；未登录/服务端不可达都不该影响本地列表，
+    // 所以这里独立兜底，失败就当没有服务端应用。
+    try {
+      setRemoteApps(await listRemoteProjects())
+    } catch {
+      setRemoteApps([])
+    }
   }
 
   useEffect(() => {
@@ -141,7 +152,7 @@ export default function Main() {
 
   async function handleCreateSubmit(input: {
     name: string
-    path: string
+    parentDir: string
     templateId: string
   }) {
     let project: Project
@@ -239,6 +250,21 @@ export default function Main() {
     openProjectWindow(p)
   }
 
+  // 服务端有、本机没有目录的应用：选一个已有的源码目录把 appid 绑上去。
+  // 不自动打开 —— 绑定只是让这个目录进列表，用户接下来自己决定打开哪个。
+  async function handleBindRemote(app: { appId: string; name: string }) {
+    const dirPath = await chooseProjectDirectory()
+    if (!dirPath) return
+    try {
+      await bindRemoteProject({ appId: app.appId, dirPath })
+    } catch (err) {
+      // 目录里已有别的 appid 属于冲突，必须让用户看到原因而不是静默失败。
+      window.alert(readableIpcError(err))
+      return
+    }
+    await loadProjects()
+  }
+
   return (
     <>
       <ProjectListScreen
@@ -249,6 +275,8 @@ export default function Main() {
         onEdit={handleEdit}
         onRemove={handleRemove}
         thumbnails={thumbnails}
+        remoteApps={remoteApps}
+        onBindRemote={handleBindRemote}
       />
       <ProjectEditDialog
         open={editingProject !== null}

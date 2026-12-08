@@ -20,6 +20,8 @@ import type {
   ThemeSource,
 } from '@/shared/api'
 import { computeMcpNeedsRestart, McpTab } from './mcp-settings-tab'
+import { ServerSettingsSection } from './server-settings-section'
+import type { ServerSettingsValue } from '@/shared/api'
 
 const TABS = [
   { id: 'general', label: '通用' },
@@ -67,6 +69,8 @@ function GeneralTab({
   onAutoReloadChange,
   theme,
   onThemeChange,
+  server,
+  onServerChange,
   saved,
 }: {
   autoBuildEnabled: boolean
@@ -75,6 +79,8 @@ function GeneralTab({
   onAutoReloadChange: (autoReload: boolean) => void
   theme: ThemeSource
   onThemeChange: (theme: ThemeSource) => void
+  server: ServerSettingsValue
+  onServerChange: (server: ServerSettingsValue) => void
   saved: boolean
 }) {
   return (
@@ -103,6 +109,8 @@ function GeneralTab({
           <ThemeModeSelector theme={theme} onSelect={onThemeChange} />
         </div>
       </section>
+
+      <ServerSettingsSection value={server} onChange={onServerChange} />
 
       {saved && (
         <div className="text-[11px] text-status-success">已保存</div>
@@ -223,6 +231,7 @@ export default function WorkbenchSettings() {
     preview: { autoReload: true },
     theme: 'system',
     lastCreateBaseDir: null, // required by save schema; overwritten on first load
+    server: { profiles: [], selectedId: null },
   })
   const [cdpStatus, setCdpStatus] = useState<CdpStatus | null>(null)
   const [mcpStatus, setMcpStatus] = useState<McpStatus | null>(null)
@@ -326,6 +335,8 @@ export default function WorkbenchSettings() {
             onAutoReloadChange={(autoReload) => persistSettings({ ...settings, preview: { ...settings.preview, autoReload } })}
             theme={settings.theme}
             onThemeChange={handleThemeChange}
+            server={settings.server}
+            onServerChange={(server) => persistSettings({ ...settings, server })}
             saved={saved}
           />
         )}

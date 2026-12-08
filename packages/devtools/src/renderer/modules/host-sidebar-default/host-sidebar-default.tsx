@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Smartphone, Gamepad2 } from 'lucide-react'
 import { PROJECT_TYPE_LABEL, type ProjectType } from '@/shared/types'
 import { HOST_SIDEBAR_DEFAULT_WIDTH } from '@/shared/constants'
-import { UserAvatar, initialOf } from '@/shared/components/user-avatar'
+import { UserAvatar } from '@/shared/components/user-avatar'
 
 const CATEGORIES: Array<{ type: ProjectType; icon: typeof Smartphone }> = [
   { type: 'miniprogram', icon: Smartphone },

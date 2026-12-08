@@ -186,7 +186,12 @@ export interface ProjectTemplateInfo {
 
 export interface CreateProjectInput {
   name: string
-  path: string
+  /**
+   * 父目录：实际目录由主进程决定（服务端 appId 做目录名，单机模式用项目名
+   * slug）。宿主自带创建对话框时可以只给明确的 `path`。
+   */
+  parentDir?: string
+  path?: string
   templateId?: string
   extra?: Record<string, unknown>
 }
@@ -221,6 +226,30 @@ export function openEditProjectDialog(projectPath: string): Promise<OpenEditProj
 /** Scaffold and register a new project. Returns the created Project. */
 export function createProject(input: CreateProjectInput): Promise<Project> {
   return invokeStrict<Project>(ProjectsChannel.Create, input)
+}
+
+/** 服务端应用（`/v1/dev/app/list`），用于与本地项目对账。 */
+export interface RemoteProject {
+  appId: string
+  name: string
+  description?: string
+  status?: string
+}
+
+/**
+ * 我负责的服务端应用。未登录 / 服务端不可达时主进程返回空数组 —— 列表页不因此
+ * 报错，只是看不到"未拉取"那一栏。
+ */
+export function listRemoteProjects(): Promise<RemoteProject[]> {
+  return invoke<RemoteProject[]>(ProjectsChannel.ListRemote)
+}
+
+/**
+ * 把服务端应用绑定到本地源码目录：写该目录 `project.config.json` 的 appid 并登记。
+ * 绑定后它就是一个普通项目（appId 与服务端一致）。
+ */
+export function bindRemoteProject(input: { appId: string; dirPath: string }): Promise<Project> {
+  return invokeStrict<Project>(ProjectsChannel.BindRemote, input)
 }
 
 /**

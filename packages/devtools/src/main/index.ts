@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { launch } from './app/launch.js'
 import { createGitHubReleaseChecker } from './services/update/index.js'
+import { loadWorkbenchSettings, resolveServerEndpoints } from './services/settings/index.js'
 
 // Only a packaged RELEASE-channel build self-updates against this repo's
 // GitHub Releases:
@@ -53,10 +54,17 @@ const updateChecker = app.isPackaged && !app.getVersion().includes('-dev.')
 // promise. A bare call would let a boot failure escape as an unhandledRejection
 // (no diagnostics, can be swallowed). Surface it via a structured failure exit:
 // log the cause and exit non-zero (per workbench-model.md fire-and-forget rule).
+// 服务端地址：设置里选中的环境优先，其次 env，最后本地默认。
+// 一次解析出主服务（登录）与 mps（新建应用/版本）两个基址 —— UAT / 正式是同一个
+// 网关，mps 走 `{主服务}/mps`；本地调试才需要单独指定。
+const endpoints = resolveServerEndpoints(loadWorkbenchSettings())
+const authBaseUrl = process.env.DIMINA_AUTH_BASE_URL ?? endpoints?.authBaseUrl ?? 'http://localhost:8085'
+const mpsBaseUrl = process.env.DIMINA_MPS_BASE_URL ?? endpoints?.mpsBaseUrl ?? `${authBaseUrl}/mps`
+
 launch({
   updateChecker,
-  // DEV 直连 jcgo 主服务；PROD 换成网关地址（如 https://api.example.com/japi）。
-  authBaseUrl: process.env.DIMINA_AUTH_BASE_URL ?? 'http://localhost:8085',
+  authBaseUrl,
+  mpsBaseUrl,
 }).catch((err: unknown) => {
   console.error('[devtools] fatal: launch() failed during boot', err)
   app.exit(1)
