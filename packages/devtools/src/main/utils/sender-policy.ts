@@ -100,6 +100,10 @@ export function createWorkbenchOwnedSenderCheck(
     const devicePickerViewId = ctx.views.getDevicePickerWebContentsId()
     if (devicePickerViewId != null && sender.id === devicePickerViewId) return true
 
+    // 一键上传对话框 overlay view。同样是 devtools 自己打包的本地页面。
+    const quickUploadViewId = ctx.views.getQuickUploadDialogWebContentsId()
+    if (quickUploadViewId != null && sender.id === quickUploadViewId) return true
+
     // 模拟器独立窗口。它加载的是 devtools 自己的 `entries/simulator-toolbar`
     // 页面（完整模拟器面板），需要读工具栏状态、改方向 / 缩放、收回模拟器。
     // 与 settings / popover 同一信任级别 —— 都是 devtools 打包的本地页面。

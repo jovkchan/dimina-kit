@@ -12,6 +12,7 @@ import {
   TooltipChannel,
   ProjectCreateChannel,
   DevicePickerChannel,
+  QuickUploadChannel,
   ViewChannel,
 } from '../../../shared/ipc-channels-overlays'
 import type { PlacementSnapshot } from '@dimina-kit/electron-deck/layout'
@@ -314,6 +315,64 @@ export function onDevicePickerSelected(
   handler: (payload: DevicePickerDevicePayload) => void,
 ): () => void {
   return on<[DevicePickerDevicePayload]>(DevicePickerChannel.Selected, (payload) => handler(payload))
+}
+
+// ── 一键上传对话框 ─────────────────────────────────────────────────────────
+
+/** 打开对话框的目标项目。 */
+export interface QuickUploadTargetPayload {
+  dirPath: string
+  appId: string
+  name?: string
+}
+
+/** 对话框收集的表单。 */
+export interface QuickUploadFormPayload {
+  /** 提交说明：可空 —— 改动可能早就提交过了，这时只剩发布。 */
+  message: string
+  /** 版本号（git tag）：发布必填。 */
+  tag: string
+  versionName?: string
+  changelog?: string
+}
+
+/**
+ * 打开一键上传对话框（原生 overlay 面板）。工作台里的 DOM 弹窗会被模拟器/
+ * 编辑器的 WCV 盖住，所以这个对话框必须走 overlay。
+ */
+export function showQuickUploadDialog(payload: QuickUploadTargetPayload): void {
+  send(QuickUploadChannel.Show, payload)
+}
+
+/** 关闭对话框（不执行上传）。 */
+export function cancelQuickUpload(): void {
+  send(QuickUploadChannel.Cancel)
+}
+
+/** 确认上传：主进程执行暂存 → 提交 → 推送 → 发布。 */
+export function submitQuickUpload(form: QuickUploadFormPayload): void {
+  send(QuickUploadChannel.Submit, form)
+}
+
+/** 订阅主进程推入对话框的目标项目。 */
+export function onQuickUploadInit(
+  handler: (payload: QuickUploadTargetPayload) => void,
+): () => void {
+  return on<[QuickUploadTargetPayload]>(QuickUploadChannel.Init, (payload) => handler(payload))
+}
+
+/** 订阅上传失败原因（对话框保持打开，用户可改后重试）。 */
+export function onQuickUploadFailed(handler: (message: string) => void): () => void {
+  return on<[string]>(QuickUploadChannel.Failed, (message) => handler(message))
+}
+
+/** 订阅上传完成（项目窗口据此显示成功提示）。 */
+export function onQuickUploadDone(
+  handler: (payload: { tag: string; steps: string[] }) => void,
+): () => void {
+  return on<[{ tag: string; steps: string[] }]>(QuickUploadChannel.Done, (payload) =>
+    handler(payload),
+  )
 }
 
 // ── Event subscriptions ─────────────────────────────────────────────────────

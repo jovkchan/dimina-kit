@@ -156,6 +156,27 @@ export const DevicePickerDeviceSchema = z.tuple([
   }),
 ])
 
+/** quickUpload:show — 目标项目（对话框据此显示项目名并回传上传参数）。 */
+export const QuickUploadShowSchema = z.tuple([
+  z.object({
+    dirPath: AbsolutePath,
+    appId: z.string().min(4).max(64).regex(/^[A-Za-z0-9_-]+$/),
+    name: z.string().max(200).optional(),
+  }),
+])
+
+/** quickUpload:submit — 对话框收集的表单。 */
+export const QuickUploadSubmitSchema = z.tuple([
+  z.object({
+    /** 提交说明：可空 —— 改动可能早就提交过了，这时只剩发布。 */
+    message: z.string().max(20_000),
+    /** 版本号（git tag）：发布必填。 */
+    tag: z.string().min(1).max(100),
+    versionName: z.string().max(100).optional(),
+    changelog: z.string().max(20_000).optional(),
+  }),
+])
+
 /**
  * Reasonable simulator width range. Window width is clamped UI-side, but
  * we still reject obvious garbage (negative, zero, absurdly large).
@@ -366,6 +387,8 @@ export const GitUploadSchema = z.tuple([
   /** 版本号（tag）：可选。空 = 只提交推送，不发布。 */
   z.string().max(100).optional(),
   z.string().max(20_000).optional(),
+  /** 版本名（显示在服务端版本列表）：可选，留空则用版本号。 */
+  z.string().max(100).optional(),
 ])
 
 /** git:setPanelVisible — (visible, target?) target 仅打开时使用。 */
@@ -430,6 +453,9 @@ export const GitCommitDetailSchema = z.tuple([AbsolutePath, CommitHash])
 
 /** git:commitFileDiff — (dirPath, hash, filePath) */
 export const GitCommitFileDiffSchema = z.tuple([AbsolutePath, CommitHash, RepoRelativePath])
+
+/** git:log — (sinceId?) */
+export const GitLogQuerySchema = z.tuple([z.number().int().min(0).optional()])
 
 /** git:init — (dirPath, appId?) */
 export const GitInitSchema = z.tuple([

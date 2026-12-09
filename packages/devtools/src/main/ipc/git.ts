@@ -17,6 +17,7 @@ import {
   GitDiffSchema,
   GitGetConfigSchema,
   GitInitSchema,
+  GitLogQuerySchema,
   GitLogSchema,
   GitMergeSchema,
   GitOpSchema,
@@ -75,7 +76,8 @@ import {
 } from '../services/git/ops.js'
 import { closeGitPanelWindow, openGitPanelWindow } from '../windows/git-panel-window/index.js'
 import { resolveReleaseDir } from '../services/git/settings.js'
-import { createMpsAppCreator } from '../services/mps/index.js'
+import { clearGitLog, getGitLog } from '../services/git/log.js'
+import { createMpsAppCreator, MpsAuthError } from '../services/mps/index.js'
 
 /** Module-local narrow deps — no context surface is needed beyond the gate. */
 export interface GitIpcDeps {
@@ -98,6 +100,8 @@ export interface GitIpcDeps {
   } | null
   /** mps 基址（`/mps` 或本地 8092）。 */
   mpsBaseUrl?: string
+  /** 会话失效（401）时调用：清会话 + 回登录窗口。 */
+  onSessionExpired?: () => void
 }
 
 export function registerGitIpc(input: IpcInput<GitIpcDeps>): Disposable {
@@ -211,6 +215,13 @@ export function registerGitIpc(input: IpcInput<GitIpcDeps>): Disposable {
       )
       return gitCommitFileDiff(dirPath, hash, filePath)
     })
+    .handleRouted(GitChannel.CommandLog, (_ctx, _event, ...args: unknown[]) => {
+      const [sinceId] = validate(GitChannel.CommandLog, GitLogQuerySchema, args)
+      return getGitLog(sinceId ?? 0)
+    })
+    .handleRouted(GitChannel.ClearCommandLog, () => {
+      clearGitLog()
+    })
     .handleRouted(GitChannel.Init, async (ctx, _event, ...args: unknown[]) => {
       const [dirPath, appId] = validate(GitChannel.Init, GitInitSchema, args)
       // 有 appId 时向服务端要仓库地址（客户端不配置 GitLab 信息）。
@@ -228,9 +239,15 @@ export function registerGitIpc(input: IpcInput<GitIpcDeps>): Disposable {
           try {
             remoteUrl = (await creator.getRepo(appId)).repoUrl
           } catch (err) {
-            // 不阻断 init（本地仍可提交），但必须把原因带回渲染层 —— 静默失败会让
-            // 用户以为"初始化了却没连上"，无从排查。
-            warning = `获取仓库地址失败：${err instanceof Error ? err.message : String(err)}`
+            // 会话失效：交给统一恢复流程（清会话 + 回登录窗口）。
+            if (err instanceof MpsAuthError) {
+              ctx.onSessionExpired?.()
+              warning = '登录已过期，请重新登录后重试'
+            } else {
+              // 不阻断 init（本地仍可提交），但必须把原因带回渲染层 —— 静默失败会让
+              // 用户以为"初始化了却没连上"，无从排查。
+              warning = `获取仓库地址失败：${err instanceof Error ? err.message : String(err)}`
+            }
           }
         }
       }
@@ -250,7 +267,7 @@ export function registerGitIpc(input: IpcInput<GitIpcDeps>): Disposable {
       return gitOp(dirPath, op, branch)
     })
     .handleRouted(GitChannel.Upload, async (ctx, _event, ...args: unknown[]) => {
-      const [dirPath, appId, tagName, changelog] = validate(
+      const [dirPath, appId, tagName, changelog, versionName] = validate(
         GitChannel.Upload,
         GitUploadSchema,
         args,
@@ -279,7 +296,7 @@ export function registerGitIpc(input: IpcInput<GitIpcDeps>): Disposable {
 
         await gitTagAndPush(dirPath, tag, author)
         try {
-          const submitted = await creator.submitVersion(appId, tag, changelog)
+          const submitted = await creator.submitVersion(appId, tag, changelog, versionName)
           return { commit: '', tag, pushed, ...submitted }
         } catch (err) {
           throw new Error(
@@ -305,7 +322,7 @@ export function registerGitIpc(input: IpcInput<GitIpcDeps>): Disposable {
       if (!uploaded.tag) return { ...uploaded, versionId: undefined }
 
       try {
-        const submitted = await creator.submitVersion(appId, uploaded.tag, changelog)
+        const submitted = await creator.submitVersion(appId, uploaded.tag, changelog, versionName)
         return { ...uploaded, ...submitted }
       } catch (err) {
         throw new Error(

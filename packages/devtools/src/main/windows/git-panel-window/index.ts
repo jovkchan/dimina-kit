@@ -20,8 +20,8 @@ export interface GitPanelTarget {
   name?: string
 }
 
-/** 面板占内容区高度的比例（其余部分是遮罩）。 */
-export const GIT_PANEL_HEIGHT_RATIO = 0.9
+/** 面板宽度占内容区的比例（高度铺满）。 */
+export const GIT_PANEL_WIDTH_RATIO = 0.99
 
 const instances = new WeakMap<BrowserWindow, BrowserWindow>()
 /** 当前所有打开的浮层窗口（关闭时不依赖"是哪个 context 处理的请求"）。 */
@@ -42,10 +42,16 @@ export function isGitPanelSender(webContentsId: number): boolean {
 }
 
 function boundsFor(parent: BrowserWindow) {
-  // 窗口铺满整个内容区：页面里再画遮罩 + 90% 高的面板。这样遮罩能盖住编辑器/
-  // 模拟器（它们是原生 WCV，页面内的 div 盖不住，但**另一个窗口**可以）。
+  // 宽度 95%、高度 100%：Git 面板要横向空间（三栏 + diff），但不必盖满整屏宽度，
+  // 留 5% 让用户还能看到/点到后面的窗口边缘。
   const area = parent.getContentBounds()
-  return { x: area.x, y: area.y, width: area.width, height: area.height }
+  const width = Math.round(area.width * GIT_PANEL_WIDTH_RATIO)
+  return {
+    x: area.x + Math.round((area.width - width) / 2),
+    y: area.y,
+    width,
+    height: area.height,
+  }
 }
 
 function pageUrl(rendererDir: string, target: GitPanelTarget): string {

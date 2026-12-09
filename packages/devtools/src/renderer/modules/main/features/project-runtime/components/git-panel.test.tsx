@@ -29,6 +29,8 @@ const api = vi.hoisted(() => ({
   getGitCommitFileDiff: vi.fn(),
   getGitConfig: vi.fn(),
   initGitRepo: vi.fn(),
+  getGitCommandLog: vi.fn(),
+  clearGitCommandLog: vi.fn(),
   saveGitConfig: vi.fn(),
   saveGitStash: vi.fn(),
   applyGitStash: vi.fn(),
@@ -89,6 +91,8 @@ beforeEach(() => {
   api.getGitCommitFileDiff.mockResolvedValue('')
   api.getGitConfig.mockResolvedValue({ userName: 'me', userEmail: 'me@x', ignore: '' })
   api.initGitRepo.mockResolvedValue({ remoteUrl: null })
+  api.getGitCommandLog.mockResolvedValue([])
+  api.clearGitCommandLog.mockResolvedValue(undefined)
   api.saveGitConfig.mockResolvedValue(undefined)
   api.saveGitStash.mockResolvedValue(undefined)
   api.applyGitStash.mockResolvedValue(undefined)
@@ -186,20 +190,36 @@ describe('GitPanel', () => {
     expect(await screen.findByText('+b')).toBeInTheDocument()
   })
 
-  it('提交区默认收起，展开后才有提交说明与提交按钮', async () => {
+  it('提交在工具栏：点开是对话框，确认后提交并询问是否上传', async () => {
     api.getGitStatus.mockResolvedValue(
       statusOf({ files: [{ path: 'app.json', index: 'M', worktree: 'M' }] }),
     )
     render(<GitPanel dirPath={REPO} appId="jymp0da9199b8c6fcefb" />)
 
     await screen.findByTestId('git-file-row')
-    // 收起状态：只有一条「提交」栏，没有输入框。
-    expect(screen.queryByLabelText('提交标题')).toBeNull()
-    expect(screen.queryByTestId('git-panel-commit')).toBeNull()
+    // 工具栏上的「提交」按钮（有暂存改动才可用）。
+    const commit = (await screen.findByTestId('git-panel-commit')) as HTMLButtonElement
+    expect(commit.disabled).toBe(false)
 
-    fireEvent.click(screen.getByTestId('git-commit-toggle'))
-    expect(screen.getByLabelText('提交标题')).toBeInTheDocument()
-    expect(screen.getByTestId('git-panel-commit')).toBeInTheDocument()
+    fireEvent.click(commit)
+    expect(await screen.findByTestId('git-commit-dialog')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('提交说明'), { target: { value: '修复首页' } })
+    fireEvent.click(screen.getByTestId('git-commit-dialog-confirm'))
+
+    await waitFor(() => expect(api.commitGitChanges).toHaveBeenCalledWith(REPO, '修复首页'))
+    // 提交成功后询问是否同步上传。
+    expect(await screen.findByTestId('git-upload-prompt')).toBeInTheDocument()
+  })
+
+  it('没有暂存改动时工具栏的「提交」不可用', async () => {
+    api.getGitStatus.mockResolvedValue(
+      statusOf({ files: [{ path: 'new.js', index: '?', worktree: '?', untracked: true }] }),
+    )
+    render(<GitPanel dirPath={REPO} appId="jymp0da9199b8c6fcefb" />)
+
+    await screen.findByTestId('git-file-row')
+    expect((screen.getByTestId('git-panel-commit') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('不是 git 仓库时显示引导文案，不渲染文件列表', async () => {
@@ -256,6 +276,7 @@ describe('GitPanel', () => {
     expect(await screen.findByTestId('git-publish-dialog')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('版本号'), { target: { value: 'v1.2.3' } })
+    fireEvent.change(screen.getByLabelText('版本名'), { target: { value: '春节版' } })
     fireEvent.change(screen.getByLabelText('变更说明'), { target: { value: '修复首页' } })
     fireEvent.click(screen.getByTestId('git-publish-dialog-confirm'))
 
@@ -265,6 +286,7 @@ describe('GitPanel', () => {
         'jymp0da9199b8c6fcefb',
         'v1.2.3',
         '修复首页',
+        '春节版',
       ),
     )
   })
@@ -316,6 +338,69 @@ describe('GitPanel', () => {
     await waitFor(() =>
       expect(api.initGitRepo).toHaveBeenCalledWith(REPO, 'jymp2e6cd25d25f55ef4'),
     )
+  })
+
+  it('有未提交改动时「上传」「发布」置灰（上传只推送，不替你提交）', async () => {
+    api.getGitStatus.mockResolvedValue(
+      statusOf({ files: [{ path: 'app.json', index: 'M', worktree: 'M' }], ahead: 1 }),
+    )
+    render(<GitPanel dirPath={REPO} appId="jymp0da9199b8c6fcefb" />)
+
+    await screen.findByTestId('git-file-row')
+    expect((screen.getByTestId('git-panel-upload') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByTestId('git-panel-publish') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('工作区干净且有未推送提交时「上传」可用', async () => {
+    api.getGitStatus.mockResolvedValue(statusOf({ files: [], ahead: 2 }))
+    render(<GitPanel dirPath={REPO} appId="jymp0da9199b8c6fcefb" />)
+
+    await screen.findByTestId('git-branch-name')
+    expect((screen.getByTestId('git-panel-upload') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('有 upstream 且没有待推送提交时「上传」置灰（空操作）', async () => {
+    api.getGitStatus.mockResolvedValue(
+      statusOf({ files: [], ahead: 0, upstream: 'origin/main' }),
+    )
+    render(<GitPanel dirPath={REPO} appId="jymp0da9199b8c6fcefb" />)
+
+    await screen.findByTestId('git-branch-name')
+    expect((screen.getByTestId('git-panel-upload') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('刚上传完（无待推送提交）「发布」仍可用：发布是打 tag 触发编译，不依赖未推送提交', async () => {
+    api.getGitStatus.mockResolvedValue(
+      statusOf({ files: [], ahead: 0, upstream: 'origin/main' }),
+    )
+    render(<GitPanel dirPath={REPO} appId="jymp0da9199b8c6fcefb" />)
+
+    await screen.findByTestId('git-branch-name')
+    expect((screen.getByTestId('git-panel-publish') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('没有 upstream（首次上传）时「上传」可用', async () => {
+    api.getGitStatus.mockResolvedValue(statusOf({ files: [], ahead: 0, upstream: null }))
+    render(<GitPanel dirPath={REPO} appId="jymp0da9199b8c6fcefb" />)
+
+    await screen.findByTestId('git-branch-name')
+    expect((screen.getByTestId('git-panel-upload') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('「日志」按钮切换底部日志分区（可拖拽高度）', async () => {
+    render(<GitPanel dirPath={REPO} appId="jymp0da9199b8c6fcefb" />)
+
+    await screen.findByTestId('git-branch-name')
+    expect(screen.queryByTestId('git-log-region')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('git-panel-log-toggle'))
+    expect(await screen.findByTestId('git-log-region')).toBeInTheDocument()
+    // 日志分区在下方，带可拖拽的分隔条。
+    expect(screen.getByTestId('git-log-resizer')).toBeInTheDocument()
+    expect(screen.getByTestId('git-log-panel')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('git-panel-log-toggle'))
+    await waitFor(() => expect(screen.queryByTestId('git-log-region')).toBeNull())
   })
 
   it('远程地址只读展示：显示 origin，但没有任何修改入口', async () => {    render(<GitPanel dirPath={REPO} />)

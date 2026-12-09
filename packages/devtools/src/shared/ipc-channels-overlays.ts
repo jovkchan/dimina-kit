@@ -200,6 +200,30 @@ export const DevicePickerChannel = {
   Selected: 'devicePicker:selected',
 } as const
 
+// ── 一键上传对话框 ───────────────────────────────────────────────────────
+//
+// 与 project-create / device-picker 同层（VIEW_LAYER.dialog）的原生 overlay
+// WebContentsView。原因相同：工作台里的 DOM 弹窗画在主窗口自己的渲染层上，
+// 会被模拟器/编辑器这些原生 WCV 整块盖住 —— 表现就是"点了按钮没有弹窗"。
+//
+// 上传本身在主进程执行（暂存 → 提交 → 推送 → 发布），所以对话框能一直开着显示
+// 进度与失败原因，而不是关掉之后才在别处报错。
+
+export const QuickUploadChannel = {
+  /** 项目窗口 → 主进程：打开对话框（带目标项目）。 */
+  Show: 'quickUpload:show',
+  /** 主进程 → 对话框：目标项目信息。 */
+  Init: 'quickUpload:init',
+  /** 对话框 → 主进程：确认上传。 */
+  Submit: 'quickUpload:submit',
+  /** 对话框 → 主进程：取消。 */
+  Cancel: 'quickUpload:cancel',
+  /** 主进程 → 对话框：上传失败原因（对话框保持打开，用户可改后重试）。 */
+  Failed: 'quickUpload:failed',
+  /** 主进程 → 项目窗口：上传完成（用于显示成功提示）。 */
+  Done: 'quickUpload:done',
+} as const
+
 // ── Embedded settings overlay ────────────────────────────────────────────
 
 export const SettingsChannel = {

@@ -17,7 +17,7 @@ import { toIpcContextSource, type IpcInput } from '../utils/ipc-context-source.j
 import { sanitizeTemplates } from '../services/projects/templates.js'
 import { createProject } from '../services/projects/create-project-service.js'
 import { bindProjectToApp } from '../services/projects/bind-project.js'
-import { createMpsAppCreator } from '../services/mps/index.js'
+import { createMpsAppCreator, MpsAuthError } from '../services/mps/index.js'
 import type { CreateProjectInput } from '../services/projects/types.js'
 import {
   loadWorkbenchSettings,
@@ -37,6 +37,7 @@ export type ProjectsIpcCtx = Pick<
   | 'views'
   | 'auth'
   | 'mpsBaseUrl'
+  | 'onSessionExpired'
 >
 
 export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable {
@@ -208,7 +209,13 @@ export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable
       try {
         return await creator.listApps()
       } catch (err) {
-        // 列表对账是"锦上添花"：服务端不可达时不要挡住本地项目列表。
+        // 会话失效：交给统一的恢复流程（清会话 + 回登录窗口），不要静默吞掉 ——
+        // 否则界面停在项目列表，用户只看到"登录已过期"却没有任何入口重新登录。
+        if (err instanceof MpsAuthError) {
+          ctx.onSessionExpired?.()
+          return []
+        }
+        // 其它错误（服务端不可达等）是"锦上添花"的失败，不挡住本地项目列表。
         console.warn('[projects:listRemote] failed:', err)
         return []
       }

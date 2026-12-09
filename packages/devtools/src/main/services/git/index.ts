@@ -26,6 +26,7 @@ import type {
 } from '../../../shared/git.js'
 
 const execFileAsync = promisify(execFile)
+import { recordGitCommand } from './log.js'
 
 /** git 不存在 / 目录不是仓库时抛这个，渲染层据此显示可读的空状态。 */
 export class GitError extends Error {
@@ -39,6 +40,8 @@ export class GitError extends Error {
 }
 
 async function run(cwd: string, args: string[]): Promise<string> {
+  const startedAt = Date.now()
+  const command = `git ${args.join(' ')}`
   try {
     const { stdout } = await execFileAsync('git', args, {
       cwd,
@@ -51,14 +54,30 @@ async function run(cwd: string, args: string[]): Promise<string> {
         LC_ALL: 'C',
       },
     })
+    recordGitCommand({
+      cwd,
+      command,
+      durationMs: Date.now() - startedAt,
+      code: 0,
+      stdout,
+      stderr: '',
+    })
     return stdout
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
+    const stderr = (err as { stderr?: string }).stderr?.trim() ?? ''
+    const stdout = (err as { stdout?: string }).stdout?.trim() ?? ''
+    recordGitCommand({
+      cwd,
+      command,
+      durationMs: Date.now() - startedAt,
+      code: code === 'ENOENT' ? -1 : ((err as { code?: number }).code ?? 1),
+      stdout,
+      stderr: stderr || (err as Error).message,
+    })
     if (code === 'ENOENT') {
       throw new GitError('未找到 git 命令，请先安装 Git 并确保它在 PATH 中', 'unavailable')
     }
-    const stderr = (err as { stderr?: string }).stderr?.trim()
-    const stdout = (err as { stdout?: string }).stdout?.trim()
     throw new GitError(stderr || stdout || (err as Error).message, 'failed')
   }
 }

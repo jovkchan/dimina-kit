@@ -167,6 +167,13 @@ export interface AuthService {
   switchServer(baseUrl: string): void
   /** 上次登录的账号（用于回填登录框）；没有则返回空串。 */
   lastUsername(): string
+  /**
+   * 会话被服务端判定失效（401/403）时调用：清掉本地会话与落盘凭证。
+   *
+   * 与 `logout()` 的区别：不调 `/logout`（token 已经无效，再调只会多一次失败请求），
+   * 只做本地清理，让调用方可以立刻把用户送回登录窗口。
+   */
+  invalidate(): void
 }
 
 export function createAuthService(opts: AuthServiceOptions): AuthService {
@@ -315,6 +322,12 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
       } catch {
         // 服务端不可达时本地已登出，不再向调用方报错。
       }
+    },
+
+    invalidate() {
+      // token 已被服务端判定失效，不需要再调 /logout。
+      session = null
+      clearPersisted()
     },
 
     async restore() {

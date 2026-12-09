@@ -9,11 +9,14 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { GitCommitDetail, GitCommitFile, GitConfig } from '../../../shared/git.js'
+import { recordGitCommand } from './log.js'
 import { GitError } from './index.js'
 
 const execFileAsync = promisify(execFile)
 
 async function run(cwd: string, args: string[]): Promise<string> {
+  const startedAt = Date.now()
+  const command = `git ${args.join(' ')}`
   try {
     const { stdout } = await execFileAsync('git', args, {
       cwd,
@@ -21,14 +24,23 @@ async function run(cwd: string, args: string[]): Promise<string> {
       windowsHide: true,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
     })
+    recordGitCommand({ cwd, command, durationMs: Date.now() - startedAt, code: 0, stdout, stderr: '' })
     return stdout
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
+    const stderr = (err as { stderr?: string }).stderr?.trim() ?? ''
+    const stdout = (err as { stdout?: string }).stdout?.trim() ?? ''
+    recordGitCommand({
+      cwd,
+      command,
+      durationMs: Date.now() - startedAt,
+      code: code === 'ENOENT' ? -1 : 1,
+      stdout,
+      stderr: stderr || (err as Error).message,
+    })
     if (code === 'ENOENT') {
       throw new GitError('未找到 git 命令，请先安装 Git 并确保它在 PATH 中', 'unavailable')
     }
-    const stderr = (err as { stderr?: string }).stderr?.trim()
-    const stdout = (err as { stdout?: string }).stdout?.trim()
     throw new GitError(stderr || stdout || (err as Error).message, 'failed')
   }
 }

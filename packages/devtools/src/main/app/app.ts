@@ -35,6 +35,7 @@ import {
   registerTooltipIpc,
   registerProjectCreateIpc,
   registerDevicePickerIpc,
+  registerQuickUploadIpc,
   registerViewsIpc,
 } from '../ipc/index.js'
 import { registerProjectFsIpc } from '../ipc/project-fs.js'
@@ -112,6 +113,9 @@ function registerWorkbenchIpc(
   // exists regardless of the `simulator` module toggle. A host that turns the
   // simulator off simply never renders the trigger.
   appRegistry.add(registerDevicePickerIpc(router))
+  // 一键上传对话框：同样是原生 overlay 面板（工作台里的 DOM 弹窗会被模拟器/
+  // 编辑器的 WCV 盖住）。无条件注册 —— 工具栏按钮始终在，不属于可开关模块。
+  appRegistry.add(registerQuickUploadIpc(router))
   // Unconditional (not a toggleable BUILTIN_MODULES entry): placement/host-
   // slot IPC has no real dependency on the simulator module — `ctx.views`
   // (ViewManager) is constructed unconditionally regardless of
@@ -281,6 +285,45 @@ async function waitForLogin(
   appRegistry.add(toDisposable(() => { /* 登录窗口已自行关闭 */ }))
 }
 
+/**
+ * 会话失效后的恢复：清本地会话 → 关掉所有业务窗口 → 重新弹登录窗口。
+ *
+ * 为什么必须主动做：token 过期后所有 mps 请求都会 401，但界面还停在项目列表/工作台，
+ * 用户只会看到"登录已过期"的报错，没有任何入口回到登录页。这里把用户送回登录窗口，
+ * 登录成功后重新打开项目列表。
+ *
+ * 并发保护：多个请求可能同时 401，用 `recovering` 保证只走一次。
+ */
+function createSessionRecovery(
+  auth: AuthService,
+  rendererDir: string,
+  appRegistry: DisposableRegistry,
+  servers: AuthServerBridge | undefined,
+  reopenList: () => Promise<void>,
+): () => void {
+  let recovering = false
+  return () => {
+    if (recovering) return
+    recovering = true
+    void (async () => {
+      try {
+        auth.invalidate()
+        // 关掉除登录窗口外的所有窗口：工作台/项目列表都依赖已失效的会话。
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.close()
+        }
+        await waitForLogin(auth, rendererDir, appRegistry, servers)
+        await reopenList()
+      } catch (err) {
+        console.warn('[auth] session recovery failed:', err)
+        app.quit()
+      } finally {
+        recovering = false
+      }
+    })()
+  }
+}
+
 export interface WorkbenchAppInstance {
   /** The project-list window. It stays open for the whole session. */
   mainWindow: BrowserWindow
@@ -424,6 +467,23 @@ export async function createDevtoolsRuntime(
   // 是启动时的快照，已经过期。
   context.auth = auth
   context.mpsBaseUrl = resolveServerEndpoints(loadWorkbenchSettings())?.mpsBaseUrl ?? config.mpsBaseUrl
+  // 会话失效（401）→ 清会话 + 回登录窗口。必须在建项目列表之前挂上，否则列表首次
+  // 拉取服务端应用时就会 401 而无人处理。
+  if (auth) {
+    context.onSessionExpired = createSessionRecovery(
+      auth,
+      rendererDir,
+      appRegistry,
+      serverBridge,
+      async () => {
+        // 重新登录成功后把项目列表窗口显示出来（恢复流程关掉了所有窗口）。
+        if (!mainWindow.isDestroyed()) {
+          mainWindow.show()
+          mainWindow.focus()
+        }
+      },
+    )
+  }
   const projectList = createProjectListSurface({ window: mainWindow, context })
 
   registerWorkbenchIpc(config, router, context, mainWindow, appRegistry)

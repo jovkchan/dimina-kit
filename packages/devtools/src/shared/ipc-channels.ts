@@ -385,6 +385,10 @@ export const GitChannel = {
   GetConfig: 'git:getConfig',
   /** 保存 git 设置。 */
   SaveConfig: 'git:saveConfig',
+  /** Git 命令日志（增量拉取）：入参 `sinceId`，返回 id 更大的记录。 */
+  CommandLog: 'git:commandLog',
+  /** 清空 Git 命令日志。 */
+  ClearCommandLog: 'git:clearCommandLog',
   /**
    * 初始化仓库：`{ dirPath, appId? }`。有 appId 且配置了 GitLab 基址/group 时
    * 顺带挂上 origin（新建项目的本地目录通常还没有 `.git`）。

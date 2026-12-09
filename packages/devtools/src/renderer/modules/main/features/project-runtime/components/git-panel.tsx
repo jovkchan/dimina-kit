@@ -49,13 +49,13 @@ import type {
 } from '../../../../../../shared/git'
 import { GitDiffView } from './git-diff-view'
 import { GitHistoryDetail } from './git-history-detail'
+import { GitLogPanel } from './git-log-panel'
 import { GitSettingsPanel } from './git-settings-panel'
 import { GitSidebar, type GitSection } from './git-sidebar'
-import { GitCommitBox } from './git-commit-box'
-import { GitCreateBranchDialog, GitMergeDialog, GitPublishDialog, GitStashDialog } from './git-dialogs'
+import { GitCommitDialog, GitCreateBranchDialog, GitMergeDialog, GitPublishDialog, GitStashDialog, GitUploadPromptDialog } from './git-dialogs'
 
 type Op = 'fetch' | 'pull' | 'push' | 'merge' | 'checkout'
-type Dialog = 'stash' | 'branch' | 'merge' | 'publish' | null
+type Dialog = 'stash' | 'branch' | 'merge' | 'publish' | 'commit' | 'uploadPrompt' | null
 
 /** 列表里显示的单字符状态：冲突/未跟踪优先，其次工作区，最后暂存区。 */
 function statusChar(file: GitFileStatus): string {
@@ -83,11 +83,14 @@ function ActionButton({
   disabled,
   onClick,
   testId,
+  title,
 }: {
   label: string
   disabled?: boolean
   onClick: () => void
   testId: string
+  /** 禁用原因：鼠标悬停可见，避免"按钮灰了不知道为什么"。 */
+  title?: string
 }) {
   return (
     <Button
@@ -96,6 +99,7 @@ function ActionButton({
       disabled={disabled}
       onClick={onClick}
       data-testid={testId}
+      title={title}
       className="h-7 shrink-0 px-2 text-[12px]"
     >
       {label}
@@ -126,10 +130,28 @@ export function GitPanel({
   const [selected, setSelected] = useState<{ path: string; staged: boolean } | null>(null)
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null)
   const [diff, setDiff] = useState('')
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [commitExpanded, setCommitExpanded] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
+  const [showLog, setShowLog] = useState(false)
+  /** 日志分区高度（px）。拖拽上边缘调整，限制在 120 ~ 窗口 70%。 */
+  const [logHeight, setLogHeight] = useState(220)
+
+  /** 拖拽日志分区上边缘：向上拖变高，向下拖变矮。 */
+  function startLogResize(event: React.MouseEvent) {
+    event.preventDefault()
+    const startY = event.clientY
+    const startHeight = logHeight
+    const maxHeight = Math.round(window.innerHeight * 0.7)
+    const onMove = (e: MouseEvent) => {
+      const next = startHeight + (startY - e.clientY)
+      setLogHeight(Math.min(maxHeight, Math.max(120, next)))
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -237,19 +259,26 @@ export function GitPanel({
   }
 
   /** 上传 = 提交并推送（不打 tag）。 */
+  /** 上传 = 只推送已有提交（不暂存、不提交）。 */
   async function handleUpload() {
-    if (!appId || busy) return
+    if (!canUpload) return
     await run(async () => {
-      const result = await uploadGitRelease(dirPath, appId, undefined, title.trim() || undefined)
+      const result = await uploadGitRelease(dirPath, appId!, undefined, undefined)
       setNotice(result.pushed ? '已推送到 origin' : `已上传（${result.commit}）`)
     })
   }
 
-  /** 发布 = 上传 + 打 tag + 触发服务端编译。版本号由对话框收集。 */
-  async function handlePublish(tag: string, changelog: string) {
-    if (!appId || busy) return
+  /** 发布 = 推送 + 打 tag + 触发服务端编译。版本号/版本名由对话框收集。 */
+  async function handlePublish(tag: string, versionName: string, changelog: string) {
+    if (!canPublish) return
     await run(async () => {
-      const result = await uploadGitRelease(dirPath, appId, tag, changelog || undefined)
+      const result = await uploadGitRelease(
+        dirPath,
+        appId!,
+        tag,
+        changelog || undefined,
+        versionName || undefined,
+      )
       setNotice(
         result.pushed ? `已发布 ${result.tag} 并推送` : `已发布 ${result.tag}（${result.commit}）`,
       )
@@ -259,17 +288,51 @@ export function GitPanel({
   const files = status?.files ?? []
   const stagedCount = files.filter(isStaged).length
   const repoReady = !!status?.isRepo
-  const message = description.trim() ? `${title.trim()}\n\n${description.trim()}` : title.trim()
-  const canCommit = stagedCount > 0 && title.trim().length > 0 && !busy
+  const canCommit = stagedCount > 0 && !busy
+  /**
+   * 上传的前置条件：**工作区必须干净**。
+   *
+   * 上传只做「推送已有提交」，不替你暂存、也不替你提交 —— 否则用户会以为改动已经
+   * 提交过，实际是工具偷偷提交的。所以有未提交改动时按钮置灰，并提示先提交。
+   */
+  const hasUncommitted = files.length > 0
+  /**
+   * 有 upstream 且 ahead=0 → 没有待推送的提交，上传是空操作。
+   * 没有 upstream（首次上传）时 ahead 恒为 0，不能据此禁用。
+   */
+  const nothingToPush = !!status?.upstream && (status?.ahead ?? 0) === 0
+  const canUpload = repoReady && !!appId && !hasUncommitted && !nothingToPush && !busy
+  /**
+   * 发布 = 打 tag + 触发服务端编译，**不要求**有未推送提交：代码可能刚上传完，
+   * 这时正是要发布的时候。只要求仓库就绪、有 appId、工作区干净（tag 必须打在
+   * 已提交的内容上，否则发布出去的版本和用户看到的不一致）。
+   */
+  const canPublish = repoReady && !!appId && !hasUncommitted && !busy
+  const uploadHint = !repoReady
+    ? '当前目录不是 git 仓库'
+    : !appId
+      ? '项目缺少 appId，无法上传'
+      : hasUncommitted
+        ? '有未提交的改动，请先提交'
+        : nothingToPush
+          ? '没有待上传的提交'
+          : undefined
+  const publishHint = !repoReady
+    ? '当前目录不是 git 仓库'
+    : !appId
+      ? '项目缺少 appId，无法发布'
+      : hasUncommitted
+        ? '有未提交的改动，请先提交'
+        : undefined
 
-  async function handleCommit() {
+  /** 提交：成功后弹「是否同步上传」。 */
+  async function handleCommit(message: string) {
     if (!canCommit) return
     await run(async () => {
       await commitGitChanges(dirPath, message)
-      setTitle('')
-      setDescription('')
       setSelected(null)
       setDiff('')
+      setDialog('uploadPrompt')
     }, '已提交')
   }
 
@@ -310,19 +373,40 @@ export function GitPanel({
           />
           <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <ActionButton
+            label="提交"
+            disabled={busy || !canCommit}
+            onClick={() => setDialog('commit')}
+            testId="git-panel-commit"
+            title={
+              !repoReady
+                ? '当前目录不是 git 仓库'
+                : stagedCount === 0
+                  ? '没有已暂存的改动（勾选文件即暂存）'
+                  : undefined
+            }
+          />
+          <ActionButton
             label="上传"
-            disabled={busy || !appId || !repoReady}
+            disabled={!canUpload}
             onClick={() => void handleUpload()}
             testId="git-panel-upload"
+            title={uploadHint}
           />
           <ActionButton
             label="发布"
-            disabled={busy || !appId || !repoReady}
+            disabled={!canPublish}
             onClick={() => setDialog('publish')}
             testId="git-panel-publish"
+            title={publishHint}
           />
         </div>
         <div className="min-w-0 flex-1" />
+        <ActionButton
+          label="日志"
+          onClick={() => setShowLog((v) => !v)}
+          testId="git-panel-log-toggle"
+          title={showLog ? '隐藏 Git 命令日志' : '显示 Git 命令日志'}
+        />
         {onClose && (
           <Button
             variant="toolbar"
@@ -336,7 +420,9 @@ export function GitPanel({
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col">
+        {/* 上分区：三栏（左导航 / 改动列表 / diff 或历史详情）。日志打开时被压缩。 */}
+        <div className="flex min-h-0 flex-1">
         <GitSidebar
           section={section}
           onSectionChange={setSection}
@@ -434,7 +520,7 @@ export function GitPanel({
                     )
                   }}
                 />
-                <span className="w-3 shrink-0 text-center">状态</span>
+                <span className="w-8 shrink-0 text-center">状态</span>
                 <span className="min-w-0 flex-1">文件路径</span>
                 <span className="shrink-0">
                   {stagedCount}/{files.length}
@@ -478,7 +564,7 @@ export function GitPanel({
                           void loadDiff({ path: file.path, staged: next })
                         }}
                       />
-                      <span className={`w-3 shrink-0 text-center font-mono ${statusClass(file)}`}>
+                      <span className={`w-8 shrink-0 text-center font-mono ${statusClass(file)}`}>
                         {statusChar(file)}
                       </span>
                       <span
@@ -495,20 +581,7 @@ export function GitPanel({
             </>
           )}
 
-          {repoReady && (
-            <GitCommitBox
-              expanded={commitExpanded}
-              onToggle={() => setCommitExpanded((v) => !v)}
-              title={title}
-              onTitleChange={setTitle}
-              description={description}
-              onDescriptionChange={setDescription}
-              stagedCount={stagedCount}
-              canCommit={canCommit}
-              busy={busy}
-              onSubmit={() => void handleCommit()}
-            />
-          )}
+          {/* 提交已移到顶部工具栏（点开是对话框），这里只留远程地址。 */}
 
           {/* 远程地址：只读。仓库由服务端创建，客户端不可修改。 */}
           <div className="flex items-center gap-1 border-t border-border px-2 py-1 text-[11px] text-text-dim">
@@ -541,14 +614,55 @@ export function GitPanel({
             </div>
           )}
         </div>
+        </div>
+
+        {/* 下分区：Git 命令日志。可拖拽上边缘调整高度；打开时上分区自动让位。 */}
+        {showLog && (
+          <div
+            className="flex shrink-0 flex-col border-t border-border"
+            style={{ height: logHeight }}
+            data-testid="git-log-region"
+          >
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="调整日志高度"
+              data-testid="git-log-resizer"
+              className="h-1 shrink-0 cursor-row-resize bg-border-subtle hover:bg-[var(--qd-primary)]"
+              onMouseDown={startLogResize}
+            />
+            <div className="min-h-0 flex-1">
+              <GitLogPanel onClose={() => setShowLog(false)} />
+            </div>
+          </div>
+        )}
       </div>
 
+      {dialog === 'commit' && (
+        <GitCommitDialog
+          stagedCount={stagedCount}
+          onCancel={() => setDialog(null)}
+          onConfirm={(message) => {
+            setDialog(null)
+            void handleCommit(message)
+          }}
+        />
+      )}
+      {dialog === 'uploadPrompt' && (
+        <GitUploadPromptDialog
+          onCancel={() => setDialog(null)}
+          onConfirm={() => {
+            setDialog(null)
+            void handleUpload()
+          }}
+        />
+      )}
       {dialog === 'publish' && (
         <GitPublishDialog
           onCancel={() => setDialog(null)}
-          onConfirm={(tag, changelog) => {
+          onConfirm={(tag, versionName, changelog) => {
             setDialog(null)
-            void handlePublish(tag, changelog)
+            void handlePublish(tag, versionName, changelog)
           }}
         />
       )}

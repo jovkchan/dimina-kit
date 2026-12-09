@@ -1,5 +1,5 @@
 import React from 'react'
-import { ChevronDown, GitBranch, RotateCcw, Settings } from 'lucide-react'
+import { ChevronDown, GitBranch, RotateCcw, Settings, Upload } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { StatusDot } from '@/shared/components/status-dot'
 import { UserAvatar, useAuthUser } from '@/shared/components/user-avatar'
@@ -39,6 +39,8 @@ interface ProjectToolbarProps {
   simPanelWidth: number
   /** 版本控制浮层目标：当前项目（path / appId / name）。 */
   gitTarget: { dirPath: string; appId?: string; name?: string }
+  /** 一键上传：暂存 → 提交（弹说明）→ 推送 → 发布。 */
+  onQuickUpload?: () => void
   /** 模拟器已弹出到独立窗口：布局开关改为围绕编辑器，且模拟器相关开关停用。 */
   simDetached?: boolean
 }
@@ -75,6 +77,7 @@ export function ProjectToolbar({
   layout,
   simPanelWidth,
   gitTarget,
+  onQuickUpload,
   simDetached = false,
 }: ProjectToolbarProps) {
   React.useEffect(() => {
@@ -84,6 +87,7 @@ export function ProjectToolbar({
   const relaunchTooltip = useOverlayTooltip('重新编译')
   const settingsTooltip = useOverlayTooltip('设置')
   const gitTooltip = useOverlayTooltip('版本控制')
+  const quickUploadTooltip = useOverlayTooltip('上传并发布')
   const user = useAuthUser()
   return (
     <div className="flex flex-col shrink-0">
@@ -194,6 +198,21 @@ export function ProjectToolbar({
           {...gitTooltip}
         >
           <GitBranch className="size-3.5" />
+        </Button>
+
+        {/* 一键上传：暂存 → 提交（弹说明）→ 推送 → 发布（打 tag + 触发编译）。
+            改完代码不用打开版本控制面板，一步交上去。 */}
+        <Button
+          variant="toolbar"
+          size="icon"
+          className="size-7 rounded-[var(--qd-radius-md)]"
+          onClick={onQuickUpload}
+          disabled={!onQuickUpload}
+          aria-label="上传并发布"
+          data-testid="layout-toolbar-quick-upload"
+          {...quickUploadTooltip}
+        >
+          <Upload className="size-3.5" />
         </Button>
 
         <ToolbarDivider />

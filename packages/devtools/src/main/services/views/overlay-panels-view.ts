@@ -33,6 +33,13 @@ export interface DevicePickerShowPayload {
   deviceName: string
 }
 
+/** Payload shown by the quick-upload overlay panel (`quickUpload:show`). */
+export interface QuickUploadShowPayload {
+  dirPath: string
+  appId: string
+  name?: string
+}
+
 /**
  * The main-owned overlay panels: the settings sheet (right-side panel over a
  * transparent backdrop), the transient compile-mode popover, and the tooltip.
@@ -89,9 +96,21 @@ export interface OverlayPanelsView {
    */
   showDevicePicker(data: DevicePickerShowPayload): void
   hideDevicePicker(): void
+  /**
+   * 一键上传对话框（VIEW_LAYER.dialog）。与 project-create / device-picker 同层：
+   * 工作台里的 DOM 弹窗会被模拟器/编辑器的原生 WCV 盖住，所以必须是原生 overlay。
+   *
+   * `hostWindow` 是**发起请求的项目窗口**：打开项目后主窗口会被隐藏，把面板挂在
+   * 主窗口上等于渲染了却看不见（用户看到的就是"点了没弹窗"）。
+   */
+  showQuickUploadDialog(data: QuickUploadShowPayload, hostWindow?: BrowserWindow | null): void
+  hideQuickUploadDialog(): void
   getProjectCreateDialogWebContentsId(): number | null
   getUpdateDialogWebContentsId(): number | null
   getDevicePickerWebContentsId(): number | null
+  getQuickUploadDialogWebContentsId(): number | null
+  /** 一键上传对话框的渲染进程（失败原因推回这个还开着的对话框）。 */
+  getQuickUploadDialogWebContents(): WebContents | null
 }
 
 export function createOverlayPanelsView(
@@ -262,6 +281,25 @@ export function createOverlayPanelsView(
     readyMode: 'manual',
   })
 
+  const quickUploadDialogPanel: OverlayPanel<QuickUploadShowPayload> =
+    createOverlayPanel<QuickUploadShowPayload>({
+      electron: { createWebContentsView: (opts) => new WebContentsView(opts) },
+      rendererDir: ctx.rendererDir,
+      entry: 'entries/quick-upload-dialog/index.html',
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: false,
+        preload: mainPreloadPath,
+      },
+      hardenNavigation: (wc) => applyNavigationHardening(wc, ctx.rendererDir),
+      setDesired: overlayDesiredSetter(VIEW_ID.quickUploadDialog, VIEW_LAYER.dialog),
+      registerView: (getView) => reconciler.registerView(VIEW_ID.quickUploadDialog, { getView }),
+      destroyView: (view) => reconciler.destroyView(VIEW_ID.quickUploadDialog, view),
+      pushData: (view, data) => ctx.notify.quickUploadInit(view, data),
+      readyMode: 'manual',
+    })
+
   let tooltipRequestId = 0
   let activeTooltip: { requestId: number; anchor: TooltipShowPayload['anchor'] } | null = null
 
@@ -269,6 +307,10 @@ export function createOverlayPanelsView(
   // Tracked so a resize/reposition uses the right window's coordinate space and
   // so the picker moves back when the simulator returns.
   let devicePickerHostWindow: BrowserWindow | null = null
+
+  // 一键上传对话框当前挂在哪个窗口（null = 主窗口）。打开项目后主窗口是隐藏的，
+  // 所以它通常是发起请求的项目窗口。
+  let quickUploadHostWindow: BrowserWindow | null = null
 
   function repositionDevicePickerIfPresent(): void {
     if (!devicePickerPanel.isPresent()) return
@@ -370,6 +412,26 @@ export function createOverlayPanelsView(
     bindDevicePickerResize(null)
   }
 
+  function showQuickUploadDialog(
+    data: QuickUploadShowPayload,
+    hostWindow?: BrowserWindow | null,
+  ): void {
+    const target = hostWindow && !hostWindow.isDestroyed() ? hostWindow : null
+    quickUploadHostWindow = target
+    quickUploadDialogPanel.show(data, contentBoundsOf(target))
+    if (target) {
+      // 面板是这棵 reconcile 树拥有的 WCV；把它指向发起请求的项目窗口，下一次
+      // attach 才会画在用户正在看的那个窗口上。
+      reconciler.setViewHost(VIEW_ID.quickUploadDialog, target)
+      reconciler.reconcileNow()
+    }
+  }
+
+  function hideQuickUploadDialog(): void {
+    quickUploadHostWindow = null
+    quickUploadDialogPanel.hide()
+  }
+
   function notifyUpdateDownloadProgress(percent: number): void {
     const wc = updateDialogPanel.getWebContents()
     if (!wc) return
@@ -383,6 +445,7 @@ export function createOverlayPanelsView(
     projectCreateDialogPanel.markReady(webContentsId)
     updateDialogPanel.markReady(webContentsId)
     devicePickerPanel.markReady(webContentsId)
+    quickUploadDialogPanel.markReady(webContentsId)
   }
 
   function applyTooltipMeasurement(
@@ -416,6 +479,12 @@ export function createOverlayPanelsView(
     if (devicePickerPanel.isPresent() && reconciler.hasOverlayDesired(VIEW_ID.devicePicker)) {
       repositionDevicePickerIfPresent()
     }
+    if (
+      quickUploadDialogPanel.isPresent() &&
+      reconciler.hasOverlayDesired(VIEW_ID.quickUploadDialog)
+    ) {
+      quickUploadDialogPanel.reposition(contentBoundsOf(quickUploadHostWindow))
+    }
   }
 
   function applySettingsBoundsIfPresent(): void {
@@ -433,9 +502,11 @@ export function createOverlayPanelsView(
 
   function destroyDialogs(): void {
     bindDevicePickerResize(null)
+    quickUploadHostWindow = null
     projectCreateDialogPanel.destroy()
     updateDialogPanel.destroy()
     devicePickerPanel.destroy()
+    quickUploadDialogPanel.destroy()
   }
 
   return {
@@ -455,6 +526,8 @@ export function createOverlayPanelsView(
     notifyUpdateDownloadProgress,
     showDevicePicker,
     hideDevicePicker,
+    showQuickUploadDialog,
+    hideQuickUploadDialog,
     reapplyPresentOverlays,
     applySettingsBoundsIfPresent,
     destroySettings,
@@ -466,5 +539,7 @@ export function createOverlayPanelsView(
     getProjectCreateDialogWebContentsId: () => projectCreateDialogPanel.getWebContentsId(),
     getUpdateDialogWebContentsId: () => updateDialogPanel.getWebContentsId(),
     getDevicePickerWebContentsId: () => devicePickerPanel.getWebContentsId(),
+    getQuickUploadDialogWebContentsId: () => quickUploadDialogPanel.getWebContentsId(),
+    getQuickUploadDialogWebContents: () => quickUploadDialogPanel.getWebContents(),
   }
 }

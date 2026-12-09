@@ -133,9 +133,13 @@ export interface ViewManager extends Pick<
   | 'notifyUpdateDownloadProgress'
   | 'showDevicePicker'
   | 'hideDevicePicker'
+  | 'showQuickUploadDialog'
+  | 'hideQuickUploadDialog'
   | 'getProjectCreateDialogWebContentsId'
   | 'getUpdateDialogWebContentsId'
   | 'getDevicePickerWebContentsId'
+  | 'getQuickUploadDialogWebContentsId'
+  | 'getQuickUploadDialogWebContents'
 >,
   HostSidebarViewManagerMembers,
   HostDialogViewManagerMembers {
@@ -455,9 +459,13 @@ export function createViewManager(ctx: ViewManagerContext): ViewManager {
     notifyUpdateDownloadProgress: overlayPanels.notifyUpdateDownloadProgress,
     showDevicePicker: overlayPanels.showDevicePicker,
     hideDevicePicker: overlayPanels.hideDevicePicker,
+    showQuickUploadDialog: overlayPanels.showQuickUploadDialog,
+    hideQuickUploadDialog: overlayPanels.hideQuickUploadDialog,
     getProjectCreateDialogWebContentsId: overlayPanels.getProjectCreateDialogWebContentsId,
     getUpdateDialogWebContentsId: overlayPanels.getUpdateDialogWebContentsId,
     getDevicePickerWebContentsId: overlayPanels.getDevicePickerWebContentsId,
+    getQuickUploadDialogWebContentsId: overlayPanels.getQuickUploadDialogWebContentsId,
+    getQuickUploadDialogWebContents: overlayPanels.getQuickUploadDialogWebContents,
     repositionAll: () => {
       overlayPanels.reapplyPresentOverlays()
       hostDialog.reposition()

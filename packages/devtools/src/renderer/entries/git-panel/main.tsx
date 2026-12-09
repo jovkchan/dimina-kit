@@ -37,7 +37,7 @@ function GitPanelShell() {
       />
       <div
         className="git-panel-sheet relative flex flex-col overflow-hidden border-b border-border bg-bg shadow-[var(--qd-shadow-lg)]"
-        style={{ height: '90%' }}
+        style={{ height: '100%' }}
       >
         <GitPanel dirPath={dirPath} appId={appId} heading="版本控制" onClose={closePanel} />
       </div>

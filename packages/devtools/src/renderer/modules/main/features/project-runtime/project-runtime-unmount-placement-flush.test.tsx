@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Unmount placement flush — the hostToolbar residue-on-close-project bug.
  *
  * THE BUG: opening a project mounts a native hostToolbar WCV over
@@ -59,6 +59,8 @@ vi.mock('@/shared/api', () => ({
   onHostToolbarHeightChanged: api.onHostToolbarHeightChanged,
   getHostToolbarHeight: api.getHostToolbarHeight,
   onSimulatorDetachedChanged: () => () => {},
+  onQuickUploadDone: () => () => {},
+  showQuickUploadDialog: () => {},
   setSimulatorDetached: () => Promise.resolve(true),
 }))
 

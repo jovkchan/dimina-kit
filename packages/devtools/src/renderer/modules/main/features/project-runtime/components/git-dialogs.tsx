@@ -61,22 +61,89 @@ function Shell({
   )
 }
 
-/** 发布：填版本号 + 变更说明，确认后打 tag、推送并触发服务端编译。 */
+/** 提交：填说明后确认。成功后询问是否同步上传。 */
+export function GitCommitDialog({
+  stagedCount,
+  onCancel,
+  onConfirm,
+}: {
+  stagedCount: number
+  onCancel: () => void
+  onConfirm: (message: string) => void
+}) {
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const message = description.trim() ? `${title.trim()}\n\n${description.trim()}` : title.trim()
+  return (
+    <Shell
+      title="提交"
+      description={`将提交 ${stagedCount} 个已暂存的文件。`}
+      onCancel={onCancel}
+      onConfirm={() => onConfirm(message)}
+      confirmDisabled={!title.trim()}
+      testId="git-commit-dialog"
+    >
+      <label className="flex flex-col gap-1 text-[12px] text-text-secondary">
+        提交说明
+        <Input
+          aria-label="提交说明"
+          placeholder="本次改动做了什么…"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          className="h-8 text-[12px]"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-[12px] text-text-secondary">
+        详细描述（可选）
+        <textarea
+          aria-label="详细描述"
+          placeholder="补充说明…"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          className="h-20 resize-none border border-border bg-surface-input px-2 py-1 text-[12px] text-text outline-none focus:border-[var(--qd-primary)]"
+        />
+      </label>
+    </Shell>
+  )
+}
+
+/** 提交成功后询问是否同步上传。 */
+export function GitUploadPromptDialog({
+  onCancel,
+  onConfirm,
+}: {
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <Shell
+      title="提交成功"
+      description="是否立即同步上传到服务端仓库？"
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+      confirmLabel="上传"
+      testId="git-upload-prompt"
+    />
+  )
+}
+
+/** 发布：填版本号 + 版本名 + 变更说明，确认后打 tag、推送并触发服务端编译。 */
 export function GitPublishDialog({
   onCancel,
   onConfirm,
 }: {
   onCancel: () => void
-  onConfirm: (tag: string, changelog: string) => void
+  onConfirm: (tag: string, versionName: string, changelog: string) => void
 }) {
   const [tag, setTag] = useState('')
+  const [versionName, setVersionName] = useState('')
   const [changelog, setChangelog] = useState('')
   return (
     <Shell
       title="发布"
       description="填写版本号后，会打 tag 并推送到服务端仓库，然后触发服务端编译。编译结果在版本列表里查看。"
       onCancel={onCancel}
-      onConfirm={() => onConfirm(tag.trim(), changelog.trim())}
+      onConfirm={() => onConfirm(tag.trim(), versionName.trim(), changelog.trim())}
       confirmDisabled={!tag.trim()}
       testId="git-publish-dialog"
     >
@@ -87,6 +154,16 @@ export function GitPublishDialog({
           placeholder="v1.0.0"
           value={tag}
           onChange={(e) => setTag(e.target.value)}
+          className="h-8 text-[12px]"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-[12px] text-text-secondary">
+        版本名（可选，显示在版本列表）
+        <Input
+          aria-label="版本名"
+          placeholder="留空则用版本号"
+          value={versionName}
+          onChange={(e) => setVersionName(e.target.value)}
           className="h-8 text-[12px]"
         />
       </label>

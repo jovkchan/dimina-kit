@@ -17,6 +17,7 @@ export const VIEW_ID = {
   projectCreateDialog: 'project-create-dialog',
   updateDialog: 'update-dialog',
   devicePicker: 'device-picker',
+  quickUploadDialog: 'quick-upload-dialog',
 } as const
 
 export type DevtoolsViewId = (typeof VIEW_ID)[keyof typeof VIEW_ID]

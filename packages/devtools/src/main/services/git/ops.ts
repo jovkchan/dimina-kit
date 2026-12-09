@@ -15,11 +15,14 @@ import type {
   GitStashEntry,
   GitTag,
 } from '../../../shared/git.js'
+import { recordGitCommand } from './log.js'
 import { GitError, pullWithUpstream } from './index.js'
 
 const execFileAsync = promisify(execFile)
 
 async function run(cwd: string, args: string[]): Promise<string> {
+  const startedAt = Date.now()
+  const command = `git ${args.join(' ')}`
   try {
     const { stdout } = await execFileAsync('git', args, {
       cwd,
@@ -27,14 +30,23 @@ async function run(cwd: string, args: string[]): Promise<string> {
       windowsHide: true,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
     })
+    recordGitCommand({ cwd, command, durationMs: Date.now() - startedAt, code: 0, stdout, stderr: '' })
     return stdout
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
+    const stderr = (err as { stderr?: string }).stderr?.trim() ?? ''
+    const stdout = (err as { stdout?: string }).stdout?.trim() ?? ''
+    recordGitCommand({
+      cwd,
+      command,
+      durationMs: Date.now() - startedAt,
+      code: code === 'ENOENT' ? -1 : 1,
+      stdout,
+      stderr: stderr || (err as Error).message,
+    })
     if (code === 'ENOENT') {
       throw new GitError('未找到 git 命令，请先安装 Git 并确保它在 PATH 中', 'unavailable')
     }
-    const stderr = (err as { stderr?: string }).stderr?.trim()
-    const stdout = (err as { stdout?: string }).stdout?.trim()
     throw new GitError(stderr || stdout || (err as Error).message, 'failed')
   }
 }
@@ -208,7 +220,9 @@ export async function gitTagAndPush(
     throw new GitError(`版本号包含非法字符：${name}`, 'failed')
   }
   const identity = ['-c', `user.name=${author.name}`, '-c', `user.email=${author.email}`]
-  await run(dirPath, ['tag', '-f', name, ...identity])
+  // `-c` 是 git 的全局选项，必须排在子命令**前面**；放在 `tag` 后面会被当成
+  // tag 自己的参数，git 直接报用法错误。
+  await run(dirPath, [...identity, 'tag', '-f', name])
   await run(dirPath, ['push', 'origin', `refs/tags/${name}`])
 }
 

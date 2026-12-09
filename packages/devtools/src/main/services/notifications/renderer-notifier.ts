@@ -16,6 +16,7 @@ import {
   TooltipChannel,
   ProjectCreateChannel,
   DevicePickerChannel,
+  QuickUploadChannel,
   UpdateChannel,
   ViewChannel,
 } from '../../../shared/ipc-channels-overlays.js'
@@ -200,6 +201,18 @@ export interface RendererNotifier {
   updateAvailable(dialogView: WebContentsView, payload: UpdateInfo): void
   /** Push the currently selected device into the device-picker overlay. */
   devicePickerInit(pickerView: WebContentsView, payload: { deviceName: string }): void
+  /** Push the target project into the quick-upload overlay. */
+  quickUploadInit(
+    dialogView: WebContentsView,
+    payload: { dirPath: string; appId: string; name?: string },
+  ): void
+  /** Push an upload failure into the (still open) quick-upload overlay. */
+  quickUploadFailed(message: string): void
+  /** Tell the project window an upload finished (it shows the success notice). */
+  quickUploadDone(
+    target: WebContents,
+    payload: { tag: string; steps: string[] },
+  ): void
 
   // ── Standalone windows ───────────────────────────────────────────────────
   /** Initialise the standalone workbench-settings window. */
@@ -224,6 +237,8 @@ export interface NotifierContext {
      * provides it.
      */
     getSimulatorWindowWebContents?(): WebContents | null
+    /** 一键上传对话框的渲染进程（失败原因要推回这个还开着的对话框）。 */
+    getQuickUploadDialogWebContents?(): WebContents | null
   }
 }
 
@@ -335,6 +350,23 @@ export function createRendererNotifier(ctx: NotifierContext): RendererNotifier {
       const wc = liveWebContents(pickerView.webContents)
       if (!wc) return
       wc.send(DevicePickerChannel.Init, payload)
+    },
+    quickUploadInit(dialogView, payload) {
+      const wc = liveWebContents(dialogView.webContents)
+      if (!wc) return
+      wc.send(QuickUploadChannel.Init, payload)
+    },
+    quickUploadFailed(message) {
+      const wc = liveWebContents(ctx.views.getQuickUploadDialogWebContents?.() ?? null)
+      if (!wc) return
+      wc.send(QuickUploadChannel.Failed, message)
+    },
+    quickUploadDone(target, payload) {
+      // 发给**发起上传的项目窗口**，不是主窗口：打开项目后主窗口是隐藏的，
+      // 提示发过去用户永远看不到。
+      const wc = liveWebContents(target)
+      if (!wc) return
+      wc.send(QuickUploadChannel.Done, payload)
     },
     settingsInit(payload) {
       const wc = liveWebContents(ctx.views.getSettingsWebContents())

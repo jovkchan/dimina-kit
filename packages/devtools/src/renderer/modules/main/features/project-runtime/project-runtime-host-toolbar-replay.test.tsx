@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Host-toolbar height replay — renderer mount half (ProjectRuntime).
  *
  * THE BUG: ProjectRuntime owns the toolbar placeholder height as `useState(0)`
@@ -65,6 +65,8 @@ vi.mock('@/shared/api', () => ({
   onHostToolbarHeightChanged: api.onHostToolbarHeightChanged,
   getHostToolbarHeight: api.getHostToolbarHeight,
   onSimulatorDetachedChanged: () => () => {},
+  onQuickUploadDone: () => () => {},
+  showQuickUploadDialog: () => {},
   setSimulatorDetached: () => Promise.resolve(true),
 }))
 

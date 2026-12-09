@@ -78,6 +78,58 @@ describe('createMpsAppCreator — /v1/dev/app', () => {
   })
 })
 
+/**
+ * 服务没启动时 `fetch` 只会抛 `fetch failed` —— 对用户毫无意义，界面看起来就是
+ * "点了没反应/卡死"。这些用例钉住：网络层失败必须翻译成能照着做的提示，并且
+ * 请求必须有超时上限（连接被丢弃而不是拒绝时不会自己失败）。
+ */
+describe('createMpsAppCreator — 服务不可达', () => {
+  function refused(): Error {
+    const err = new TypeError('fetch failed')
+    ;(err as { cause?: unknown }).cause = { code: 'ECONNREFUSED' }
+    return err
+  }
+
+  it('连接被拒绝时提示"请确认服务已启动"，并带上连的地址', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(refused())))
+
+    await expect(
+      createMpsAppCreator({ baseUrl: 'http://127.0.0.1:8092', token: 't' }).createApp('x'),
+    ).rejects.toThrow('无法连接服务端（http://127.0.0.1:8092），请确认服务已启动')
+  })
+
+  it('超时提示"连接服务端超时"，而不是一直转圈', async () => {
+    const timeout = new Error('The operation was aborted due to timeout')
+    timeout.name = 'TimeoutError'
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(timeout)))
+
+    await expect(
+      createMpsAppCreator({ baseUrl: 'http://h', token: 't' }).submitVersion('jymp01', 'v1.0.0'),
+    ).rejects.toThrow(/连接服务端超时（http:\/\/h）/)
+  })
+
+  it('DNS 解析失败时提示检查网络或服务地址', async () => {
+    const err = new TypeError('fetch failed')
+    ;(err as { cause?: unknown }).cause = { code: 'ENOTFOUND' }
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(err)))
+
+    await expect(
+      createMpsAppCreator({ baseUrl: 'https://nope.invalid', token: 't' }).listApps(),
+    ).rejects.toThrow(/无法解析服务端地址（https:\/\/nope\.invalid）/)
+  })
+
+  it('每个请求都带超时信号（否则连接被丢弃时会永远等下去）', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonResponse({ code: 200, data: { appId: 'jymp01' } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await createMpsAppCreator({ baseUrl: 'http://h', token: 't' }).createApp('x')
+
+    expect(fetchMock.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal)
+  })
+})
+
 describe('createMpsAppCreator — /v1/dev/app/list', () => {
   const fetchMock = (rows: unknown) =>
     vi.fn(async (_url: string, _init?: RequestInit) =>

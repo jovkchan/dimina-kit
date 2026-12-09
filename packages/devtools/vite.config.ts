@@ -43,6 +43,7 @@ export default defineConfig({
         tooltip: resolve(rendererRoot, 'entries/tooltip/index.html'),
         projectCreateDialog: resolve(rendererRoot, 'entries/project-create-dialog/index.html'),
         devicePicker: resolve(rendererRoot, 'entries/device-picker/index.html'),
+  quickUploadDialog: resolve(rendererRoot, 'entries/quick-upload-dialog/index.html'),
         updateDialog: resolve(rendererRoot, 'entries/update-dialog/index.html'),
         workbenchSettings: resolve(rendererRoot, 'entries/workbench-settings/index.html'),
         hostSidebarDefault: resolve(rendererRoot, 'entries/host-sidebar-default/index.html'),

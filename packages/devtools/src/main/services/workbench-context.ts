@@ -85,6 +85,13 @@ export interface WorkbenchContext extends RuntimeContext {
   auth?: AuthService | null
   /** mps（小程序发布管理）基址；单机模式下不设置。 */
   mpsBaseUrl?: string
+  /**
+   * 会话被服务端判定失效（401）时调用：清本地会话并把用户送回登录窗口。
+   *
+   * 由 app 装配时注入（见 `createSessionRecovery`）。不注入时调用方只记日志 ——
+   * 这样单机模式/测试环境不需要关心登录恢复。
+   */
+  onSessionExpired?: () => void
   /** Absolute path to the preload script loaded into the simulator webview */
   preloadPath: string
   /** Absolute path to the renderer dist directory */

@@ -75,6 +75,7 @@ export function uploadGitRelease(
   appId: string,
   tagName?: string,
   changelog?: string,
+  versionName?: string,
 ): Promise<{ commit: string; tag: string | null; pushed?: string; versionId?: number }> {
   return invokeStrict<{ commit: string; tag: string | null; pushed?: string; versionId?: number }>(
     GitChannel.Upload,
@@ -82,6 +83,7 @@ export function uploadGitRelease(
     appId,
     tagName,
     changelog,
+    versionName,
   )
 }
 
@@ -186,3 +188,31 @@ export function initGitRepo(
     appId,
   )
 }
+
+/** Git 命令日志的一条记录（与主进程 `services/git/log.ts` 同构）。 */
+export interface GitCommandLogEntry {
+  id: number
+  at: string
+  cwd: string
+  command: string
+  durationMs: number
+  code: number
+  stdout: string
+  stderr: string
+}
+
+/** 增量拉取命令日志：只返回 id 大于 `sinceId` 的记录。 */
+export function getGitCommandLog(sinceId = 0): Promise<GitCommandLogEntry[]> {
+  return invokeStrict<GitCommandLogEntry[]>(GitChannel.CommandLog, sinceId)
+}
+
+export function clearGitCommandLog(): Promise<void> {
+  return invokeStrict<void>(GitChannel.ClearCommandLog)
+}
+
+/**
+ * 一键上传：暂存 → 提交 → 推送 → 发布（打 tag + 触发编译）。
+ *
+ * 走 overlay 对话框的 `quickUpload:*` 通道（见 `ipc/quick-upload.ts`），
+ * 这里不再提供 git 通道 —— 上传需要登录会话与 mps 客户端，属于对话框的职责。
+ */

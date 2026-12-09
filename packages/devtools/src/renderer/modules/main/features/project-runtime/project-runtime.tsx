@@ -8,6 +8,8 @@ import {
   onSimulatorDetachedChanged,
   openInternalDevtools,
   setSimulatorDetached,
+  showQuickUploadDialog,
+  onQuickUploadDone,
 } from '@/shared/api'
 import type { Project } from '@/shared/types'
 import { useProjectRuntimeController } from './controllers/use-project-runtime-controller'
@@ -70,6 +72,27 @@ export function ProjectRuntime({ project }: ProjectRuntimeProps) {
   // 所以这里只订阅、不乐观更新。
   const [simDetached, setSimDetached] = useState(false)
   useEffect(() => onSimulatorDetachedChanged(setSimDetached), [])
+
+  // 一键上传：对话框是原生 overlay 面板（工作台里的 DOM 弹窗会被模拟器/编辑器的
+  // WCV 盖住），所以这里只负责打开它，表单与上传进度都在那个面板里。
+  const [quickUploadNotice, setQuickUploadNotice] = useState<string | null>(null)
+  useEffect(
+    () =>
+      onQuickUploadDone(({ tag, steps }) => {
+        const done = steps
+          .map((s) => (s === 'commit' ? '提交' : s === 'push' ? '上传' : '发布'))
+          .join(' → ')
+        setQuickUploadNotice(`已完成：${done}（${tag}）`)
+      }),
+    [],
+  )
+
+  // 成功提示自动消失：它只是确认，不需要用户点掉。
+  useEffect(() => {
+    if (!quickUploadNotice) return
+    const timer = window.setTimeout(() => setQuickUploadNotice(null), COPY_FEEDBACK_TIMEOUT_MS * 4)
+    return () => window.clearTimeout(timer)
+  }, [quickUploadNotice])
 
   const controller = useProjectRuntimeController({ projectPath: project.path })
   const { session, device, simulator, panelData, rightPane, popover } = controller
@@ -238,7 +261,7 @@ export function ProjectRuntime({ project }: ProjectRuntimeProps) {
 
   return (
     <PlacementPublisherContext.Provider value={publisher}>
-    <div className="flex flex-col h-screen">
+    <div className="relative flex flex-col h-screen">
       {/*
         Placeholder reserving space for the host-controllable toolbar WCV. Its
         bounds are published to main via the forward anchor; its height is
@@ -266,7 +289,28 @@ export function ProjectRuntime({ project }: ProjectRuntimeProps) {
         layout={layout}
         simPanelWidth={device.simPanelWidth}
         simDetached={simDetached}
+        onQuickUpload={() => {
+          if (!project.appId) {
+            setQuickUploadNotice('项目缺少 appId，无法上传')
+            return
+          }
+          showQuickUploadDialog({
+            dirPath: project.path,
+            appId: project.appId,
+            ...(project.name ? { name: project.name } : {}),
+          })
+        }}
       />
+
+      {quickUploadNotice && (
+        <div
+          role="status"
+          data-testid="quick-upload-notice"
+          className="pointer-events-none absolute right-3 top-12 z-40 border border-border bg-surface-2 px-3 py-1.5 text-[12px] text-text shadow-[var(--qd-shadow-lg)]"
+        >
+          {quickUploadNotice}
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 overflow-hidden">
         {/*
