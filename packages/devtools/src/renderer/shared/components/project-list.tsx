@@ -16,6 +16,7 @@ export function ProjectList({
   onRemove,
   thumbnails,
   remoteApps,
+  remoteError,
   onBindRemote,
 }: {
   projects: Project[]
@@ -39,6 +40,11 @@ export function ProjectList({
    * 该目录的 project.config.json，appid 仍是唯一事实来源，不另建映射表。
    */
   remoteApps?: { appId: string; name: string }[]
+  /**
+   * 远端列表拉取失败的原因。必须显示出来：地址配错（主服务 8085、mps 实际在
+   * 8092）时以前只返回空数组，界面和"确实没有应用"完全一样，用户无从排查。
+   */
+  remoteError?: string | null
   /** 点击「未绑定」的服务端应用：选目录并绑定（主进程写 appid + 登记）。 */
   onBindRemote?: (app: { appId: string; name: string }) => void
 }) {
@@ -81,6 +87,18 @@ export function ProjectList({
             className="flex-1 min-w-0 h-auto border-0 shadow-none bg-transparent px-0 py-0 text-[13px]"
           />
         </div>
+        {remoteError && (
+          <div
+            role="alert"
+            data-testid="remote-list-error"
+            className="shrink-0 rounded-[8px] border border-border bg-surface px-3 py-2 text-[12px] text-status-error"
+          >
+            线上应用列表拉取失败：{remoteError}
+            <span className="ml-1 text-text-dim">
+              （在「维护」里检查 mps 地址：本地调试通常是 http://127.0.0.1:8092）
+            </span>
+          </div>
+        )}
         {noMatch ? (
           <div className="flex flex-col items-center justify-center h-72 text-text-dim gap-3">
             <span className="text-5xl opacity-40">🔍</span>

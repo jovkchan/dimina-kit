@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
+  parseServerSettings,
   resolveMpsBaseUrl,
   resolveServerEndpoints,
   type ServerSettings,
@@ -73,5 +74,45 @@ describe('resolveServerEndpoints', () => {
 
   it('没有任何环境时返回 null（调用方回落到 env / 默认）', () => {
     expect(resolveServerEndpoints(settingsWith({ profiles: [], selectedId: null }))).toBeNull()
+  })
+})
+
+/**
+ * 打包产物首次启动时设置文件里没有 `server` 字段。曾经这里按 `!app.isPackaged`
+ * 决定要不要预置「本地」，而打包模式 + 未配置远端环境 = **空列表** →
+ * `resolveServerEndpoints` 返回 null → mps 基址回落到 `{登录地址}/mps`。
+ * 本地调试时 mps 在 8092，于是新建/列表全部 404，界面表现是"登录正常、头像正常，
+ * 但新建小程序不请求后端、也拿不到线上列表"。
+ *
+ * 不变量：**环境列表永远不为空**，地址始终是明确的。
+ */
+describe('parseServerSettings — 环境列表永不为空', () => {
+  it('设置文件缺 server 字段时预置「本地」（打包产物同样适用）', () => {
+    const parsed = parseServerSettings(undefined)
+    expect(parsed.profiles.length).toBeGreaterThan(0)
+    expect(parsed.profiles[0]!.id).toBe('local')
+    expect(parsed.selectedId).toBe('local')
+  })
+
+  it('server.profiles 是空数组时同样预置「本地」', () => {
+    const parsed = parseServerSettings({ profiles: [], selectedId: null })
+    expect(parsed.profiles.length).toBeGreaterThan(0)
+    expect(parsed.selectedId).toBe('local')
+  })
+
+  it('预置的「本地」把 mps 指到 8092，而不是 {登录地址}/mps', () => {
+    const parsed = parseServerSettings(undefined)
+    const endpoints = resolveServerEndpoints(settingsWith(parsed))
+    expect(endpoints?.authBaseUrl).toBe('http://127.0.0.1:8085')
+    expect(endpoints?.mpsBaseUrl).toBe('http://127.0.0.1:8092')
+  })
+
+  it('已配置的环境优先，不被「本地」覆盖', () => {
+    const parsed = parseServerSettings({
+      profiles: [{ id: 'uat', label: 'UAT', baseUrl: 'https://dcm.example.com/japi' }],
+      selectedId: 'uat',
+    })
+    expect(parsed.profiles.map((p) => p.id)).toEqual(['uat'])
+    expect(parsed.selectedId).toBe('uat')
   })
 })

@@ -4,8 +4,17 @@ import type { AuthService } from '../services/auth/index.js'
 import type { ServerProfile } from '../services/settings/index.js'
 import { IpcRegistry } from '../utils/ipc-registry.js'
 import type { SenderPolicy } from '../utils/ipc-registry.js'
-import { AuthSaveServersSchema } from '../../shared/ipc-schemas.js'
+import { AuthSaveServersSchema, AuthTestServersSchema } from '../../shared/ipc-schemas.js'
 import { validate } from '../utils/ipc-schema.js'
+import { resolveMpsBaseUrl } from '../services/settings/index.js'
+import { probeServer, type ServerProbeResult } from './probe.js'
+
+export type { ServerProbeResult }
+
+export interface ServerTestResult {
+  auth: ServerProbeResult
+  mps: ServerProbeResult
+}
 
 /** 登录前/后共用的服务端环境读写口（实现在 app.ts，那里能同时改设置与 auth）。 */
 export interface AuthServersState {
@@ -58,6 +67,21 @@ export function registerAuthServerHandlers(
       if (!auth.current()) broadcast(null)
       deps.broadcastServers?.(next)
       return next
+    })
+    .handle(AuthChannel.TestServers, async (_event, raw: unknown) => {
+      const [input] = validate(AuthChannel.TestServers, AuthTestServersSchema, [raw])
+      const authBase = input.baseUrl.trim().replace(/\/+$/, '')
+      const mpsBase = resolveMpsBaseUrl({
+        baseUrl: authBase,
+        ...(input.mpsBaseUrl ? { mpsBaseUrl: input.mpsBaseUrl } : {}),
+      })
+      // 两个探活路径都取"服务端一定会应答"的地址：主服务根路径、mps 的应用列表
+      // （未登录返回 401，同样证明地址通）。
+      const [authResult, mpsResult] = await Promise.all([
+        probeServer(authBase),
+        probeServer(`${mpsBase}/v1/dev/app/list`),
+      ])
+      return { auth: authResult, mps: mpsResult } satisfies ServerTestResult
     })
 }
 

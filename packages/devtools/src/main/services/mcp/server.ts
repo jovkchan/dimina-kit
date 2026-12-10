@@ -10,8 +10,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js'
 import { createServer } from 'http'
-import { createRequire } from 'node:module'
+import fs from 'node:fs'
+import path from 'node:path'
 import { toDisposable, type Disposable } from '@dimina-kit/electron-deck/main'
+import { devtoolsPackageRoot } from '../../utils/paths.js'
 import { connectTarget, setCdpPort } from './target-manager.js'
 import { recordMcpFailed, recordMcpStarted, recordMcpStopped } from './status.js'
 import { registerCommonTargetTools } from './tool-registry.js'
@@ -20,8 +22,18 @@ import { registerProjectTools, type McpProjectHost } from './tools/project-tools
 import { registerSimulatorTools } from './tools/simulator-tools.js'
 import { registerWorkbenchTools } from './tools/workbench-tools.js'
 
-const require = createRequire(import.meta.url)
-const pkg = require('../../../../package.json') as { version: string }
+/**
+ * 版本号从包根目录的 package.json 读。
+ *
+ * 不能用 `require('../../../../package.json')`：esbuild 把整个主进程打成
+ * `dist/main/index.bundle.js` 一个文件，相对跳转的层数按源码位置算，打包后
+ * 会指到 asar 外面 —— 打包版启动直接 `Cannot find module '../../../../package.json'`。
+ * `devtoolsPackageRoot` 是按包名向上找 package.json，tsc 多文件、bundle、asar
+ * 三种形态都对。
+ */
+const pkg = JSON.parse(
+  fs.readFileSync(path.join(devtoolsPackageRoot, 'package.json'), 'utf8'),
+) as { version: string }
 
 function buildServer(projectHost: McpProjectHost): McpServer {
   const server = new McpServer({

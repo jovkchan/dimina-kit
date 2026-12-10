@@ -71,3 +71,39 @@ describe('ProjectList — 服务端应用对账', () => {
     expect(screen.queryAllByTestId('remote-app-card')).toHaveLength(0)
   })
 })
+
+/**
+ * 拉取失败必须可见。
+ *
+ * 真实故障：主服务填 8085、mps 实际在 8092，`mpsBaseUrl` 留空就回落到
+ * `{baseUrl}/mps` → 404。以前主进程只 `console.warn` 然后返回 `[]`，界面和
+ * "确实没有线上应用"完全一样 —— 用户登录正常、头像正常，却一个应用都看不到，
+ * 无从判断是地址配错还是真的没数据。
+ */
+describe('ProjectList — 远端拉取失败可见', () => {
+  it('有 remoteError 时显示失败原因和排查提示', () => {
+    renderList({
+      projects: [{ name: 'A', path: '/p/a' }],
+      remoteError: '服务端返回 HTTP 404',
+    })
+
+    const alert = screen.getByTestId('remote-list-error')
+    expect(alert.textContent).toContain('服务端返回 HTTP 404')
+    expect(alert.textContent, '要提示用户去查 mps 地址').toContain('8092')
+  })
+
+  it('没有 remoteError 时不显示任何告警（成功就是安静）', () => {
+    renderList({ projects: [{ name: 'A', path: '/p/a' }], remoteError: null })
+    expect(screen.queryByTestId('remote-list-error')).toBeNull()
+  })
+
+  it('失败时本地项目列表照常渲染（远端只是锦上添花）', () => {
+    renderList({
+      projects: [{ name: '本地应用', path: '/p/local' }],
+      remoteError: '无法连接服务端',
+    })
+
+    expect(screen.getByText('本地应用')).toBeInTheDocument()
+    expect(screen.getByTestId('remote-list-error')).toBeInTheDocument()
+  })
+})

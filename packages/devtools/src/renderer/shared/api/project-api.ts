@@ -237,11 +237,25 @@ export interface RemoteProject {
 }
 
 /**
+ * 服务端应用列表 + 这次实际请求的 mps 地址。
+ *
+ * 带上 `mpsBaseUrl` / `error` 是为了让"一个应用都没有"可诊断：地址配错（主服务
+ * 8085、mps 实际在 8092）时以前只返回空数组，界面看起来和"确实没有应用"一模一样。
+ */
+export interface RemoteProjectsResult {
+  apps: RemoteProject[]
+  /** 本次请求用的 mps 基址；未登录时为 null。 */
+  mpsBaseUrl: string | null
+  /** 拉取失败的原因（服务端不可达、地址配错…）；成功时不带。 */
+  error?: string
+}
+
+/**
  * 我负责的服务端应用。未登录 / 服务端不可达时主进程返回空数组 —— 列表页不因此
  * 报错，只是看不到"未拉取"那一栏。
  */
-export function listRemoteProjects(): Promise<RemoteProject[]> {
-  return invoke<RemoteProject[]>(ProjectsChannel.ListRemote)
+export function listRemoteProjects(): Promise<RemoteProjectsResult> {
+  return invoke<RemoteProjectsResult>(ProjectsChannel.ListRemote)
 }
 
 /**

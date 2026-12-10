@@ -4,7 +4,10 @@ import { Input } from '@/shared/components/ui/input'
 import {
   getAuthServers,
   saveAuthServers,
+  testAuthServers,
   type ServerProfileValue,
+  type ServerProbeResult,
+  type ServerTestResult,
 } from '@/shared/api'
 import { readableIpcError } from '@/shared/api'
 
@@ -22,6 +25,8 @@ export default function ServerSettings() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<ServerTestResult | null>(null)
 
   useEffect(() => {
     getAuthServers()
@@ -64,6 +69,31 @@ export default function ServerSettings() {
       setSaved(true)
     } catch (err) {
       setError(readableIpcError(err))
+    }
+  }
+
+  /**
+   * 测试当前环境的两个基址。
+   *
+   * 这是"mps 地址留空但实际在另一个端口"的唯一早期发现点：保存本身不会失败
+   * （地址格式合法），要等用户看到空的线上应用列表才知道配错了。
+   */
+  async function test(): Promise<void> {
+    if (!selected) return
+    setTesting(true)
+    setTestResult(null)
+    try {
+      setTestResult(
+        await testAuthServers({
+          baseUrl: selected.baseUrl,
+          ...(selected.mpsBaseUrl ? { mpsBaseUrl: selected.mpsBaseUrl } : {}),
+        }),
+      )
+      setError('')
+    } catch (err) {
+      setError(readableIpcError(err))
+    } finally {
+      setTesting(false)
     }
   }
 
@@ -137,16 +167,49 @@ export default function ServerSettings() {
               {error}
             </div>
           )}
+
+          {testResult && (
+            <div
+              data-testid="server-test-result"
+              className="rounded px-3 py-2 text-[12px] space-y-1 bg-surface-2"
+            >
+              <ProbeRow label="主服务" result={testResult.auth} />
+              <ProbeRow label="mps" result={testResult.mps} />
+            </div>
+          )}
         </div>
       </div>
 
       <div className="shrink-0 border-t border-border px-4 py-2 flex items-center gap-3">
         {saved && <span className="text-[11px] text-status-success">已保存</span>}
         <div className="ml-auto flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void test()}
+            disabled={!selected || testing}
+            data-testid="server-test-button"
+          >
+            {testing ? '测试中…' : '测试连接'}
+          </Button>
           <Button size="sm" variant="outline" onClick={() => window.close()}>关闭</Button>
           <Button size="sm" onClick={() => void save()} disabled={profiles.length === 0}>保存</Button>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** 一行探测结果：地址 + 结论。失败时把实际请求地址显示出来，用户照着改。 */
+function ProbeRow({ label, result }: { label: string; result: ServerProbeResult }) {
+  return (
+    <div className="flex items-start gap-2">
+      <span className={result.ok ? 'text-status-success' : 'text-status-error'}>
+        {result.ok ? '✓' : '✗'}
+      </span>
+      <span className="shrink-0 text-text-secondary">{label}</span>
+      <span className="min-w-0 break-all font-mono text-[11px] text-text-dim">{result.url}</span>
+      {result.error && <span className="shrink-0 text-status-error">{result.error}</span>}
     </div>
   )
 }

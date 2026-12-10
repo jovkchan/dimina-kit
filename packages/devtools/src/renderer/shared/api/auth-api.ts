@@ -60,6 +60,32 @@ export function openServersWindow(): Promise<null> {
   return invokeStrict<null>(AuthChannel.OpenServersWindow)
 }
 
+/** 单个基址的探测结果。 */
+export interface ServerProbeResult {
+  /** 实际请求的地址（含探活路径），失败时用户能照着改。 */
+  url: string
+  ok: boolean
+  error?: string
+}
+
+export interface ServerTestResult {
+  auth: ServerProbeResult
+  mps: ServerProbeResult
+}
+
+/**
+ * 探测一个环境是否可用（主服务 + mps 各打一次探活地址）。
+ *
+ * 配置阶段就能发现"mps 地址留空但实际在另一个端口"这类错误，而不是等用户看到
+ * 空的线上应用列表再猜。
+ */
+export function testAuthServers(input: {
+  baseUrl: string
+  mpsBaseUrl?: string
+}): Promise<ServerTestResult> {
+  return invokeStrict<ServerTestResult>(AuthChannel.TestServers, input)
+}
+
 /** 环境列表/选中项变化（维护窗口保存后）→ 登录页刷新下拉。 */
 export function onServersChanged(listener: (state: AuthServersState) => void): () => void {
   return on(AuthChannel.ServersChanged, (state) => {

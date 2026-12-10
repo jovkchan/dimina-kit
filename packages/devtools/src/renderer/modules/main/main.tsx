@@ -28,6 +28,8 @@ import type { Project, ProjectPatch } from '@/shared/types'
 export default function Main() {
   const [projectList, setProjectList] = useState<Project[]>([])
   const [remoteApps, setRemoteApps] = useState<{ appId: string; name: string }[]>([])
+  /** 远端列表拉取失败的原因（地址配错 / 服务不可达）；成功时为 null。 */
+  const [remoteError, setRemoteError] = useState<string | null>(null)
   const [thumbnails, setThumbnails] = useState<Record<string, string | null>>({})
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
@@ -36,11 +38,15 @@ export default function Main() {
   async function loadProjects() {
     setProjectList(await listProjects())
     // 服务端应用只用于与本地项目对账；未登录/服务端不可达都不该影响本地列表，
-    // 所以这里独立兜底，失败就当没有服务端应用。
+    // 所以这里独立兜底 —— 但失败原因要显示出来，否则"地址配错"和"确实没有应用"
+    // 在界面上完全一样。
     try {
-      setRemoteApps(await listRemoteProjects())
-    } catch {
+      const remote = await listRemoteProjects()
+      setRemoteApps(remote.apps)
+      setRemoteError(remote.error ?? null)
+    } catch (err) {
       setRemoteApps([])
+      setRemoteError(err instanceof Error ? err.message : String(err))
     }
   }
 
@@ -276,6 +282,7 @@ export default function Main() {
         onRemove={handleRemove}
         thumbnails={thumbnails}
         remoteApps={remoteApps}
+        remoteError={remoteError}
         onBindRemote={handleBindRemote}
       />
       <ProjectEditDialog

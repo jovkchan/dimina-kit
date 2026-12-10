@@ -202,11 +202,19 @@ function parseGitSettings(raw: unknown): WorkbenchSettings['git'] {
 }
 
 /** 容错解析：非法条目丢弃，列表为空时回落到平台默认环境。 */
-function parseServerSettings(raw: unknown): ServerSettings {
+export function parseServerSettings(raw: unknown): ServerSettings {
   const src = raw as { profiles?: unknown; selectedId?: unknown } | undefined
   const list = Array.isArray(src?.profiles) ? (src.profiles as ServerProfile[]) : []
   const profiles = sanitizeServerProfiles(list)
-  const effective = profiles.length > 0 ? profiles : defaultServerProfiles({ includeLocal: !app.isPackaged })
+  // 列表**永远不能为空**：空列表会让 `resolveServerEndpoints` 返回 null，mps 基址
+  // 于是回落到 `{登录地址}/mps` —— 本地调试时 mps 在另一个端口（8092），请求全部
+  // 404，表现就是"登录正常、头像正常，但新建/列表都不请求后端"。
+  // 打包产物优先用已配置的远端环境；一个都没配时退回「本地」，至少地址是明确的，
+  // 登录页也不会显示「(未配置)」。
+  const effective =
+    profiles.length > 0
+      ? profiles
+      : defaultServerProfiles({ includeLocal: true })
   return {
     profiles: effective,
     selectedId: pickSelectedId(effective, typeof src?.selectedId === 'string' ? src.selectedId : null),

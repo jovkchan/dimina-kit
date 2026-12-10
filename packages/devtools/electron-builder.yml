@@ -42,5 +42,24 @@ mac:
   target: dmg
   category: public.app-category.developer-tools
 win:
-  target: dir
+  # nsis 产出安装程序（`JinYiDC DevTools Setup <version>.exe`）；同时仍会生成
+  # win-unpacked 目录，CI 的 `Compress-Archive -Path win-unpacked` 不受影响。
+  target: nsis
+  # exe 文件名（`JinYiDC DevTools.exe`）。不设时用 package.json 的 `name`
+  # （`@dimina-kit/devtools` → `@dimina-kitdevtools`，很难看）。
+  executableName: JinYiDC DevTools
+  # 关掉 rcedit/签名这一步：它依赖 electron-builder 的 winCodeSign 工具包，而那个
+  # 压缩包里带 macOS 的 dylib 符号链接 —— Windows 默认禁止创建符号链接（需要管理员
+  # 或开发者模式），解压会整体失败，连安装包都出不来。关掉后安装包照常产出，只是
+  # exe 的版本信息/图标资源不被改写、也不做代码签名（本项目本来就没有签名证书）。
+  # 需要签名时：开启 Windows 开发者模式（或管理员终端）后把这一行删掉。
+  signAndEditExecutable: false
+nsis:
+  # 向导式安装（不是一键装完）：用户能看到并修改安装路径。
+  # 安装目录名取 productName —— `oneClick: true` 时取的是 sanitized package name，
+  # 会装到 `%LOCALAPPDATA%\Programs\@dimina-kitdevtools`（很难看）。
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  # 默认装到当前用户目录，不需要管理员权限。
+  perMachine: false
 publish: null

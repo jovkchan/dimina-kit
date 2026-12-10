@@ -442,6 +442,14 @@ export const AuthChannel = {
    */
   GetServers: 'auth:getServers',
   SaveServers: 'auth:saveServers',
+  /**
+   * 探测一个环境是否可用：分别打主服务与 mps 的探活地址，返回各自结果。
+   *
+   * 为什么需要：主服务填 8085、mps 实际在 8092 时，`mpsBaseUrl` 留空会静默回落到
+   * `{主服务}/mps` → 404，用户登录正常、头像正常，却一个线上应用都看不到。
+   * 让配置阶段就能测出来，比事后看列表为空好排查得多。
+   */
+  TestServers: 'auth:testServers',
   /** 打开「服务端环境维护」小窗口（登录页的「维护」按钮）。 */
   OpenServersWindow: 'auth:openServersWindow',
   /** 环境列表/选中项已变化（维护窗口保存后推给登录页等）。 */

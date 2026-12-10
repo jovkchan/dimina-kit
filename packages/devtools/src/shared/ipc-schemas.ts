@@ -564,6 +564,14 @@ export const AuthSaveServersSchema = z.tuple([
   }),
 ])
 
+/** auth:testServers — 探测一个环境的两个基址是否可用。 */
+export const AuthTestServersSchema = z.tuple([
+  z.looseObject({
+    baseUrl: z.string().min(1),
+    mpsBaseUrl: z.string().optional(),
+  }),
+])
+
 /** settings:setVisible — boolean. */
 export const SettingsSetVisibleSchema = z.tuple([z.boolean()])
 

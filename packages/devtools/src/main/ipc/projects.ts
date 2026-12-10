@@ -198,26 +198,35 @@ export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable
       }
       return project
     })
-    // 我负责的服务端应用：登录了才查，未登录返回空数组（列表本身不报错）。
+    // 我负责的服务端应用：登录了才查，未登录返回空列表（列表本身不报错）。
+    //
+    // 失败**必须带回原因**：以前这里只 `console.warn` 然后返回 `[]`，界面表现是
+    // "登录正常、头像正常，但一个线上应用都没有" —— 用户完全看不出是地址配错了
+    // （例如主服务填 8085、mps 实际在 8092，回落到 `{baseUrl}/mps` 就是 404）。
     .handleRouted(ProjectsChannel.ListRemote, async (ctx) => {
       const session = ctx.auth?.current()
-      if (!session) return []
-      const creator = createMpsAppCreator({
-        baseUrl: ctx.mpsBaseUrl ?? `${ctx.auth!.baseUrl()}/mps`,
-        token: session.token,
-      })
+      if (!session) return { apps: [], mpsBaseUrl: null }
+      const mpsBaseUrl = ctx.mpsBaseUrl ?? `${ctx.auth!.baseUrl()}/mps`
+      const creator = createMpsAppCreator({ baseUrl: mpsBaseUrl, token: session.token })
       try {
-        return await creator.listApps()
+        return { apps: await creator.listApps(), mpsBaseUrl }
       } catch (err) {
         // 会话失效：交给统一的恢复流程（清会话 + 回登录窗口），不要静默吞掉 ——
         // 否则界面停在项目列表，用户只看到"登录已过期"却没有任何入口重新登录。
         if (err instanceof MpsAuthError) {
           ctx.onSessionExpired?.()
-          return []
+          return { apps: [], mpsBaseUrl }
         }
-        // 其它错误（服务端不可达等）是"锦上添花"的失败，不挡住本地项目列表。
+        // 其它错误（服务端不可达、地址配错）不挡住本地项目列表，但要把原因带回去。
+        // 必须带上**实际请求的地址**：404 本身不说明任何问题，用户看到
+        // `http://10.0.8.43:8085/mps` 才知道是 mps 地址没填（本地在 8092）。
         console.warn('[projects:listRemote] failed:', err)
-        return []
+        const reason = err instanceof Error ? err.message : String(err)
+        return {
+          apps: [],
+          mpsBaseUrl,
+          error: `${reason}（请求地址：${mpsBaseUrl}/v1/dev/app/list）`,
+        }
       }
     })
     .handleRouted(ProjectsChannel.BindRemote, async (ctx, _event, ...args: unknown[]) => {
