@@ -278,6 +278,16 @@ export function onProjectCreateSubmitted(
   return on<[ProjectCreateSubmitPayload]>(ProjectCreateChannel.Submitted, (input) => handler(input))
 }
 
+/**
+ * 订阅新建项目提交失败的原因。
+ *
+ * 提交是单向 `send`，主进程校验失败时渲染层收不到任何回应 —— 不订阅这一条，
+ * 用户看到的就是"对话框消失、界面卡住、没有任何请求"。
+ */
+export function onProjectCreateFailed(handler: (message: string) => void): () => void {
+  return on<[string]>(ProjectCreateChannel.Failed, (message) => handler(message))
+}
+
 /** The device-picker overlay's whole state: which device is currently selected. */
 export interface DevicePickerDevicePayload {
   deviceName: string

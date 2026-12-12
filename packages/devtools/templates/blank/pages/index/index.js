@@ -1,6 +1,6 @@
 Page({
   data: {
-    message: 'Hello, Dimina'
+    message: 'Hello, Jinyi DC'
   },
   onLoad() {}
 })

@@ -10,6 +10,7 @@
  * 推送地址里的令牌只在内存里拼一次，不写进副本的 remote 配置。
  */
 import { execFile } from 'node:child_process'
+import fsSync from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -53,13 +54,31 @@ export interface ReleaseUploadResult {
 }
 
 async function git(cwd: string, args: string[], extraArgs: string[] = []): Promise<string> {
-  const { stdout } = await execFileAsync('git', [...extraArgs, ...args], {
-    cwd,
-    maxBuffer: 16 * 1024 * 1024,
-    windowsHide: true,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
-  })
-  return stdout
+  try {
+    const { stdout } = await execFileAsync('git', [...extraArgs, ...args], {
+      cwd,
+      maxBuffer: 16 * 1024 * 1024,
+      windowsHide: true,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+    })
+    return stdout
+  } catch (err) {
+    // ENOENT 有两种来源，报错文本一样：git 没装，或 cwd 不存在。
+    // 不区分的话用户会去重装 git，而真正的原因是发布副本目录丢了。
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      if (!fsSync.existsSync(cwd)) {
+        throw new Error(`发布副本目录不存在：${cwd}。请重试上传（会自动重建）。`, {
+          cause: err,
+        })
+      }
+      throw new Error(
+        '未找到 git 命令。请先安装 Git（https://git-scm.com/downloads），' +
+          '安装后重启本工具；若已安装，请确认 git 在系统 PATH 中。',
+        { cause: err },
+      )
+    }
+    throw err
+  }
 }
 
 /**
@@ -84,6 +103,10 @@ export async function syncSnapshot(projectDir: string, releaseDir: string): Prom
 }
 
 async function ensureRepo(releaseDir: string): Promise<void> {
+  // 目录必须先存在：`execFile` 在 cwd 不存在时报的是 `spawn git ENOENT`，
+  // 和"git 没装"的报错一模一样 —— 用户会去重装 git，而真正的原因是发布副本
+  // 目录还没建（首次上传时必然如此）。
+  await fs.mkdir(releaseDir, { recursive: true })
   try {
     await git(releaseDir, ['rev-parse', '--git-dir'])
   } catch {
@@ -126,10 +149,48 @@ export async function uploadRelease(input: ReleaseUploadInput): Promise<ReleaseU
     // 发布路径：打 tag 并一起推上去，服务端按 tag 编译。
     // tag 已存在时覆盖，避免同一版本号第二次发布直接失败。
     await git(input.releaseDir, ['tag', '-f', tag], identity)
-    await git(input.releaseDir, ['push', '--quiet', input.authUrl, 'HEAD:refs/heads/main', `refs/tags/${tag}`])
+    await pushWithMerge(input.releaseDir, input.authUrl, identity, [`refs/tags/${tag}`])
     return { commit, tag }
   }
 
-  await git(input.releaseDir, ['push', '--quiet', input.authUrl, 'HEAD:refs/heads/main'])
+  await pushWithMerge(input.releaseDir, input.authUrl, identity)
   return { commit, tag: null }
+}
+
+/**
+ * 推送分支（可选带 tag），被拒时先合并远端再重试。
+ *
+ * 为什么需要：服务端建仓时带 `initialize_with_readme: true`，所以远端**一开始
+ * 就有一个本地没有的提交**。发布副本是独立仓库（每次上传都是新的基线提交），
+ * 首次 push 必然被拒：
+ *
+ *   ! [rejected] HEAD -> main (fetch first)
+ *
+ * 这里按"远端有本地没有的提交"处理：fetch → merge（允许无关历史）→ 重试。
+ * 只在这个特定错误上重试，其它失败（权限、网络）原样抛出。
+ */
+async function pushWithMerge(
+  releaseDir: string,
+  authUrl: string,
+  identity: string[],
+  extraRefs: string[] = [],
+): Promise<void> {
+  const pushArgs = ['push', '--quiet', authUrl, 'HEAD:refs/heads/main', ...extraRefs]
+  try {
+    await git(releaseDir, pushArgs)
+    return
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    if (!/rejected|fetch first|non-fast-forward/i.test(message)) throw err
+  }
+
+  // 远端有本地没有的提交：拉下来合并。`--allow-unrelated-histories` 是必须的 ——
+  // 发布副本与远端 README 提交没有共同祖先。
+  await git(releaseDir, ['fetch', '--quiet', authUrl, 'main'])
+  await git(
+    releaseDir,
+    ['merge', '--quiet', '--allow-unrelated-histories', '--no-edit', 'FETCH_HEAD'],
+    identity,
+  )
+  await git(releaseDir, pushArgs)
 }

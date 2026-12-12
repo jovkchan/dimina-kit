@@ -138,10 +138,15 @@ export function registerGitIpc(input: IpcInput<GitIpcDeps>): Disposable {
       const [dirPath, limit] = validate(GitChannel.Log, GitLogSchema, args)
       return gitLog(dirPath, limit)
     })
-    .handleRouted(GitChannel.Archive, async (ctx, _event, ...args: unknown[]) => {      const [dirPath, ref] = validate(GitChannel.Archive, GitArchiveSchema, args)
+    .handleRouted(GitChannel.Archive, async (ctx, event, ...args: unknown[]) => {
+      const [dirPath, ref] = validate(GitChannel.Archive, GitArchiveSchema, args)
       const target = ref ?? 'HEAD'
       const suggested = `${path.basename(dirPath)}-${target.replace(/[\\/:*?"<>|]+/g, '-')}.zip`
-      const result = await dialog.showSaveDialog(ctx.windows.mainWindow, {
+      // 父窗口必须是**可见**的那个：Git 面板开在项目窗口里，而项目列表主窗口
+      // 此时是隐藏的 —— 把保存框挂在隐藏窗口上会变成"看不见但阻塞输入"的假死。
+      const parent =
+        BrowserWindow.fromWebContents(event.sender) ?? ctx.windows.mainWindow
+      const result = await dialog.showSaveDialog(parent, {
         title: '下载源码包',
         defaultPath: path.join(app.getPath('downloads'), suggested),
         filters: [{ name: 'Zip', extensions: ['zip'] }],

@@ -13,6 +13,7 @@
  *    静默挂住进程。
  */
 import { execFile } from 'node:child_process'
+import fsSync from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -76,7 +77,19 @@ async function run(cwd: string, args: string[]): Promise<string> {
       stderr: stderr || (err as Error).message,
     })
     if (code === 'ENOENT') {
-      throw new GitError('未找到 git 命令，请先安装 Git 并确保它在 PATH 中', 'unavailable')
+      // ENOENT 有两种来源：git 没装，或 cwd 不存在。两者报错文本一样，
+      // 所以先看目录在不在 —— 否则用户会去重装 git，而真正的问题是项目目录丢了。
+      if (!fsSync.existsSync(cwd)) {
+        throw new GitError(
+          `项目目录不存在：${cwd}。请确认目录没有被移动或删除。`,
+          'not-a-repo',
+        )
+      }
+      throw new GitError(
+        '未找到 git 命令。请先安装 Git（https://git-scm.com/downloads），' +
+          '安装后重启本工具；若已安装，请确认 git 在系统 PATH 中。',
+        'unavailable',
+      )
     }
     throw new GitError(stderr || stdout || (err as Error).message, 'failed')
   }

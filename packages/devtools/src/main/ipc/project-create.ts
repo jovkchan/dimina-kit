@@ -12,7 +12,7 @@ import { toIpcContextSource, type IpcInput } from '../utils/ipc-context-source.j
  * (the gate in eslint.config.* is shrink-only; see its message). */
 export interface ProjectCreateIpcDeps {
   views: Pick<ViewManager, 'showProjectCreateDialog' | 'hideProjectCreateDialog'>
-  notify: Pick<RendererNotifier, 'projectCreateSubmitted'>
+  notify: Pick<RendererNotifier, 'projectCreateSubmitted' | 'projectCreateFailed'>
   senderPolicy?: SenderPolicy
 }
 
@@ -26,9 +26,20 @@ export function registerProjectCreateIpc(input: IpcInput<ProjectCreateIpcDeps>):
       ctx.views.hideProjectCreateDialog()
     })
     .onRouted(ProjectCreateChannel.Submit, (ctx, _event, ...args: unknown[]) => {
-      const [input] = validate(ProjectCreateChannel.Submit, ProjectCreateSubmitSchema, args)
+      // 校验失败必须让用户看见：`onRouted` 走的是 `ipcMain.on`，抛错只会进主进程
+      // 日志，渲染层永远收不到 —— 表现就是"点创建后对话框消失、界面卡住、没有任何
+      // 请求"。这里自己校验，失败时把原因推回列表页显示。
+      let payload: { name: string; parentDir: string; templateId: string }
+      try {
+        const [input] = validate(ProjectCreateChannel.Submit, ProjectCreateSubmitSchema, args)
+        payload = input
+      } catch (err) {
+        ctx.views.hideProjectCreateDialog()
+        ctx.notify.projectCreateFailed(err instanceof Error ? err.message : String(err))
+        return
+      }
       ctx.views.hideProjectCreateDialog()
-      ctx.notify.projectCreateSubmitted(input)
+      ctx.notify.projectCreateSubmitted(payload)
     })
   // OverlayChannel.Ready is registered once, in tooltip.ts — every overlay
   // renderer (this one included) funnels readiness through that single

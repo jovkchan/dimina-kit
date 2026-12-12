@@ -1,7 +1,7 @@
 import { app, BrowserWindow, View, WebContentsView } from 'electron'
 import path from 'path'
 import { DEFAULT_APP_NAME } from '../../../shared/brand.js'
-import { mainPreloadPath } from '../../utils/paths.js'
+import { appIconPath, mainPreloadPath } from '../../utils/paths.js'
 import { themeBg } from '../../utils/theme.js'
 import { applyNavigationHardening } from '../navigation-hardening.js'
 
@@ -47,6 +47,8 @@ export function createMainWindow(opts: WindowOptions): BrowserWindow {
     minWidth: opts.minWidth ?? 1000,
     minHeight: opts.minHeight ?? 600,
     title: opts.title ?? DEFAULT_APP_NAME,
+    // 开发时任务栏会显示 Electron 默认图标，显式给一个才和打包版一致。
+    icon: appIconPath,
     show: false,
     backgroundColor: themeBg(),
     webPreferences: {

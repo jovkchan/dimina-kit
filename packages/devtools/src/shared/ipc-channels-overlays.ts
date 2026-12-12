@@ -181,6 +181,8 @@ export const ProjectCreateChannel = {
   Submit: 'projectCreate:submit',
   Cancel: 'projectCreate:cancel',
   Submitted: 'projectCreate:submitted',
+  /** 提交失败（参数校验不过等）：主进程推回列表页显示原因。 */
+  Failed: 'projectCreate:failed',
 } as const
 
 // ── Device picker ────────────────────────────────────────────────────────

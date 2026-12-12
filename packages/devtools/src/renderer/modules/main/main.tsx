@@ -12,6 +12,7 @@ import {
   listRemoteProjects,
   listTemplates,
   onProjectCreateSubmitted,
+  onProjectCreateFailed,
   onWindowNavigateBack,
   onWindowOpenProject,
   openCreateProjectDialog,
@@ -30,6 +31,8 @@ export default function Main() {
   const [remoteApps, setRemoteApps] = useState<{ appId: string; name: string }[]>([])
   /** 远端列表拉取失败的原因（地址配错 / 服务不可达）；成功时为 null。 */
   const [remoteError, setRemoteError] = useState<string | null>(null)
+  /** 新建项目提交失败的原因（参数校验不过等）；成功提交后清空。 */
+  const [createError, setCreateError] = useState<string | null>(null)
   const [thumbnails, setThumbnails] = useState<Record<string, string | null>>({})
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
@@ -94,6 +97,14 @@ export default function Main() {
   useEffect(() => {
     return onProjectCreateSubmitted(handleCreateSubmit)
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // 提交失败必须可见：提交是单向 send，主进程校验失败时渲染层收不到回应，
+  // 不显示原因的话用户只看到"对话框消失、界面卡住、没有任何请求"。
+  useEffect(() => {
+    return onProjectCreateFailed((message) => {
+      setCreateError(message)
+    })
   }, [])
 
   async function handleAdd() {
@@ -161,11 +172,15 @@ export default function Main() {
     parentDir: string
     templateId: string
   }) {
+    setCreateError(null)
     let project: Project
     try {
       // Errors surfaced via native dialog from the main process; bail quietly.
       project = await createProject(input)
-    } catch {
+    } catch (err) {
+      // 主进程已经弹了原生对话框，这里再留一份文字记录，避免用户关掉对话框后
+      // 完全不知道刚才发生了什么。
+      setCreateError(err instanceof Error ? err.message : String(err))
       return
     }
     await loadProjects()
@@ -283,6 +298,7 @@ export default function Main() {
         thumbnails={thumbnails}
         remoteApps={remoteApps}
         remoteError={remoteError}
+        createError={createError}
         onBindRemote={handleBindRemote}
       />
       <ProjectEditDialog

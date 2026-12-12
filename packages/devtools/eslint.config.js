@@ -19,6 +19,7 @@ export default [
       "build-container.js",
       "build-native-host.mjs",
       "build-workbench.mjs",
+      "scripts/**/*.mjs",
       "e2e/**/*.{js,cjs,mjs,ts}",
       "src/main/**/*.ts",
       "src/preload/**/*.ts",

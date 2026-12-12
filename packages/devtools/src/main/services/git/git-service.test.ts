@@ -194,4 +194,21 @@ describe('git 服务 — 真实仓库', () => {
     expect(await gitBranches(plain)).toEqual([])
     expect(await gitLog(plain)).toEqual([])
   })
+
+  /**
+   * ENOENT 有两种来源，报错文本一模一样：
+   *   - git 没装（客户机环境问题）
+   *   - cwd 不存在（项目目录被移动/删除）
+   *
+   * 不区分的话，用户看到 "spawn git ENOENT" 会去重装 git，而真正的问题是
+   * 项目目录丢了。这里钉住：目录不存在时给的是目录提示，不是 git 提示。
+   */
+  it('目录不存在时报"项目目录不存在"，而不是误导性的 git 未安装', async () => {
+    const missing = path.join(os.tmpdir(), 'dimina-missing-' + Date.now())
+
+    // 用 gitDiff 而不是 gitStatus/gitBranches：后两者会把错误吞成空结果，
+    // 只有直接走 run() 的接口才会把 GitError 抛出来。
+    await expect(gitDiff(missing, 'a.txt', false)).rejects.toThrow(/项目目录不存在/)
+    await expect(gitDiff(missing, 'a.txt', false)).rejects.not.toThrow(/未找到 git 命令/)
+  })
 })

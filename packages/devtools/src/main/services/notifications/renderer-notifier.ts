@@ -175,9 +175,17 @@ export interface RendererNotifier {
    */
   projectCreateSubmitted(payload: {
     name: string
-    path: string
+    /** 父目录：实际目录由主进程按 `<parentDir>/<appId>` 决定。 */
+    parentDir: string
     templateId: string
   }): void
+  /**
+   * 新建项目提交失败（参数校验不过等）时把原因推回列表页。
+   *
+   * 提交走的是 `ipcMain.on`（单向），主进程抛错渲染层收不到 —— 不推这一条，
+   * 用户看到的就是"对话框消失、界面卡住、没有任何请求"。
+   */
+  projectCreateFailed(message: string): void
   /**
    * Relay the device picked in the device-picker overlay back to the main
    * renderer, whose simulator toolbar owns the device state — the panel only
@@ -321,6 +329,9 @@ export function createRendererNotifier(ctx: NotifierContext): RendererNotifier {
     },
     projectCreateSubmitted(payload) {
       sendToMain(ProjectCreateChannel.Submitted, payload)
+    },
+    projectCreateFailed(message) {
+      sendToMain(ProjectCreateChannel.Failed, message)
     },
     devicePickerSelected(payload) {
       sendToMain(DevicePickerChannel.Selected, payload)

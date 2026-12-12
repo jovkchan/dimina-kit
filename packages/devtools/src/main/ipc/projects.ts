@@ -1,4 +1,4 @@
-import { app, dialog } from 'electron'
+﻿import { app, BrowserWindow, dialog } from 'electron'
 import path from 'path'
 import { ProjectsChannel, DialogChannel } from '../../shared/ipc-channels.js'
 import {
@@ -41,22 +41,46 @@ export type ProjectsIpcCtx = Pick<
 >
 
 export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable {
+  /**
+   * 模态对话框的父窗口。
+   *
+   * 不能直接用 `ctx.windows.mainWindow`：打开项目后主窗口会被 `hide()`（见
+   * app.ts 的 setupProjectWindow），把模态框挂在隐藏窗口上，Windows 会弹出一个
+   * **看不见但阻塞输入**的对话框 —— 表现就是"新建小程序后客户端卡死"。
+   *
+   * 优先用发起请求的那个窗口（用户正在看的），其次任一可见窗口，最后才回落到
+   * 主窗口（此时它至少是可见的，因为项目窗口都关了）。
+   */
+  function dialogParent(
+    ctx: ProjectsIpcCtx,
+    event: { sender: Electron.WebContents },
+  ): BrowserWindow | undefined {
+    const sender = BrowserWindow.fromWebContents(event.sender)
+    if (sender && !sender.isDestroyed() && sender.isVisible()) return sender
+    const visible = BrowserWindow.getAllWindows().find(
+      (win) => !win.isDestroyed() && win.isVisible(),
+    )
+    if (visible) return visible
+    const main = ctx.windows.mainWindow
+    return main && !main.isDestroyed() ? main : undefined
+  }
+
   return new IpcRegistry(toIpcContextSource(input))
     .handleRouted(ProjectsChannel.List, (ctx) => {
       return ctx.workspace.listProjects()
     })
-    .handleRouted(DialogChannel.OpenDirectory, async (ctx) => {
-      const result = await dialog.showOpenDialog(ctx.windows.mainWindow, {
+    .handleRouted(DialogChannel.OpenDirectory, async (ctx, event) => {
+      const result = await dialog.showOpenDialog(dialogParent(ctx, event) ?? ctx.windows.mainWindow, {
         properties: ['openDirectory'],
         title: '选择小程序项目目录',
       })
       return result.canceled ? null : result.filePaths[0]
     })
-    .handleRouted(ProjectsChannel.Add, async (ctx, _event, ...args: unknown[]) => {
+    .handleRouted(ProjectsChannel.Add, async (ctx, event, ...args: unknown[]) => {
       const [dirPath] = validate(ProjectsChannel.Add, ProjectsAddSchema, args)
       const dirError = await ctx.workspace.validateProjectDir(dirPath)
       if (dirError) {
-        await dialog.showMessageBox(ctx.windows.mainWindow, {
+        await dialog.showMessageBox(dialogParent(ctx, event) ?? ctx.windows.mainWindow, {
           type: 'error',
           title: '无法导入项目',
           message: '该目录不是有效的小程序项目',
@@ -68,7 +92,7 @@ export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable
       const duplicate = await ctx.workspace.hasProject(dirPath)
       const project = await ctx.workspace.addProject(dirPath)
       if (duplicate) {
-        await dialog.showMessageBox(ctx.windows.mainWindow, {
+        await dialog.showMessageBox(dialogParent(ctx, event) ?? ctx.windows.mainWindow, {
           type: 'info',
           title: '项目已存在',
           message: '该项目已在列表中',
@@ -138,7 +162,7 @@ export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable
       // fall through into the built-in one right behind it.
       return { result }
     })
-    .handleRouted(ProjectsChannel.Create, async (ctx, _event, ...args: unknown[]) => {
+    .handleRouted(ProjectsChannel.Create, async (ctx, event, ...args: unknown[]) => {
       // We deliberately don't run this through zod yet — the input shape is
       // wide (any template can stash arbitrary `extra` fields) and the
       // service does its own per-field validation. Bound size to keep this
@@ -172,7 +196,10 @@ export function registerProjectsIpc(input: IpcInput<ProjectsIpcCtx>): Disposable
         // non-empty target dir, missing template, remote backend reject,
         // …) as a native dialog so users see *why* the create silently
         // fizzled. The renderer's catch then just bails out.
-        await dialog.showMessageBox(ctx.windows.mainWindow, {
+        //
+        // 父窗口必须是**可见**的那个：打开项目后主窗口是隐藏的，把模态框挂在
+        // 隐藏窗口上会变成"看不见但阻塞输入"的假死（用户报的"新建小程序后卡死"）。
+        await dialog.showMessageBox(dialogParent(ctx, event) ?? ctx.windows.mainWindow, {
           type: 'error',
           title: '创建项目失败',
           message: '无法创建项目',

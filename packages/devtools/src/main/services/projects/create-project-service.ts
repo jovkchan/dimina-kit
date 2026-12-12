@@ -130,19 +130,31 @@ async function materializeTemplate(
       `Template source missing on disk: ${template.source.path}`,
     )
   }
-  // `recursive: true` makes cp mirror the entire tree (files, subdirs,
-  // symlinks). `force: true` mirrors over an empty target. `fs.promises.cp`
-  // (not the sync `fs.cpSync`) deliberately: cpSync's no-filter directory
-  // walk takes Node's native `cpSyncCopyDir` fast path, whose internal
-  // filesystem calls can `abort()` the whole process on certain errors
-  // (long/restricted/non-ASCII paths — nodejs/node#63970) instead of
-  // throwing a catchable JS exception. The async `cp` walks in pure JS and
-  // turns the same failures into a normal rejection this function already
-  // propagates to its IPC-boundary try/catch.
-  await fs.promises.cp(template.source.path, target, {
-    recursive: true,
-    force: true,
-  })
+  // 不能用 `fs.promises.cp` / `fs.cpSync`：打包后模板在 `app.asar` 里，
+  // 而 `cp` 的目录遍历走原生文件系统调用，读不到 asar 虚拟层 —— 表现就是
+  // 打包版新建项目报 `ENOENT, templates/xxx not found in .../app.asar`。
+  // `readdir` / `readFile` / `writeFile` 都支持 asar，所以手动递归复制。
+  await copyTree(template.source.path, target)
+}
+
+/**
+ * 递归复制目录树（asar 安全）。
+ *
+ * 只处理普通文件与目录：模板里没有符号链接，遇到其它类型直接跳过而不是
+ * 抛错 —— 打包后 asar 对 `lstat` 的返回与真实文件系统不完全一致。
+ */
+async function copyTree(from: string, to: string): Promise<void> {
+  const entries = await fs.promises.readdir(from, { withFileTypes: true })
+  await fs.promises.mkdir(to, { recursive: true })
+  for (const entry of entries) {
+    const src = path.join(from, entry.name)
+    const dest = path.join(to, entry.name)
+    if (entry.isDirectory()) {
+      await copyTree(src, dest)
+    } else if (entry.isFile()) {
+      await fs.promises.copyFile(src, dest)
+    }
+  }
 }
 
 /**

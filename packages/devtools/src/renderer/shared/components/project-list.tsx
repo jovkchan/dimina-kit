@@ -17,6 +17,7 @@ export function ProjectList({
   thumbnails,
   remoteApps,
   remoteError,
+  createError,
   onBindRemote,
 }: {
   projects: Project[]
@@ -45,6 +46,11 @@ export function ProjectList({
    * 8092）时以前只返回空数组，界面和"确实没有应用"完全一样，用户无从排查。
    */
   remoteError?: string | null
+  /**
+   * 新建项目提交失败的原因。提交是单向 send，主进程校验失败时渲染层收不到回应 ——
+   * 不显示这一条，用户只看到"对话框消失、界面卡住、没有任何请求"。
+   */
+  createError?: string | null
   /** 点击「未绑定」的服务端应用：选目录并绑定（主进程写 appid + 登记）。 */
   onBindRemote?: (app: { appId: string; name: string }) => void
 }) {
@@ -87,6 +93,15 @@ export function ProjectList({
             className="flex-1 min-w-0 h-auto border-0 shadow-none bg-transparent px-0 py-0 text-[13px]"
           />
         </div>
+        {createError && (
+          <div
+            role="alert"
+            data-testid="create-project-error"
+            className="shrink-0 rounded-[8px] border border-border bg-surface px-3 py-2 text-[12px] text-status-error"
+          >
+            新建项目失败：{createError}
+          </div>
+        )}
         {remoteError && (
           <div
             role="alert"

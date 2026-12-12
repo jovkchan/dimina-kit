@@ -51,7 +51,13 @@ vi.mock('electron', () => {
     ),
     showMessageBox: vi.fn(() => Promise.resolve({ response: 0 })),
   }
-  return { ipcMain, dialog, default: { ipcMain, dialog } }
+  // 对话框父窗口的选择依赖这两个：`fromWebContents` 把发送者映射成窗口，
+  // `getAllWindows` 用来找"任一可见窗口"。
+  const BrowserWindow = {
+    fromWebContents: vi.fn(() => null),
+    getAllWindows: vi.fn(() => []),
+  }
+  return { ipcMain, dialog, BrowserWindow, default: { ipcMain, dialog, BrowserWindow } }
 })
 
 // Mock create-project-service so we can observe the IPC handler delegating.
@@ -104,7 +110,11 @@ function makeCtx(opts: {
       validateProjectDir: vi.fn(() => null),
     },
     windows: {
-      mainWindow: { id: 99 } as unknown as import('electron').BrowserWindow,
+      mainWindow: {
+        id: 99,
+        isDestroyed: () => false,
+        isVisible: () => true,
+      } as unknown as import('electron').BrowserWindow,
     },
     senderPolicy: () => true,
     projectsProvider: provider,
@@ -273,6 +283,62 @@ describe('ProjectsChannel.Create', () => {
     const opts = call[call.length - 1] as { type: string; detail: string }
     expect(opts.type).toBe('error')
     expect(opts.detail).toMatch(/Template source missing/)
+  })
+
+  /**
+   * 对话框父窗口必须是**可见**的窗口。
+   *
+   * 真实故障：打开项目后主窗口会被 `hide()`（app.ts 的 setupProjectWindow），
+   * 而创建失败的错误框挂在 `ctx.windows.mainWindow` 上 —— Windows 会弹出一个
+   * 看不见但阻塞输入的模态框，用户看到的就是"新建小程序后客户端卡死"。
+   */
+  it('父窗口用发起请求的可见窗口，而不是隐藏的主窗口', async () => {
+    createProjectSpy.mockRejectedValue(new Error('boom'))
+    const electron = await import('electron')
+    const showMessageBox = vi.mocked(electron.dialog.showMessageBox)
+    showMessageBox.mockClear()
+
+    const senderWindow = { id: 7, isDestroyed: () => false, isVisible: () => true }
+    vi.mocked(electron.BrowserWindow.fromWebContents).mockReturnValue(
+      senderWindow as unknown as import('electron').BrowserWindow,
+    )
+
+    const ctx = makeCtx({ templates: [{ id: 'x', name: 'X' }] })
+    registerProjectsIpc(ctx)
+
+    await expect(
+      invoke(ProjectsChannel.Create, { name: 'X', path: '/abs/t', templateId: 'x' }),
+    ).rejects.toThrow('boom')
+
+    const call = showMessageBox.mock.calls[0]! as unknown[]
+    expect(call[0], '第一个参数必须是父窗口').toBe(senderWindow)
+  })
+
+  it('发起窗口不可见时回落到任一可见窗口（主窗口此时是隐藏的）', async () => {
+    createProjectSpy.mockRejectedValue(new Error('boom'))
+    const electron = await import('electron')
+    const showMessageBox = vi.mocked(electron.dialog.showMessageBox)
+    showMessageBox.mockClear()
+
+    const hiddenSender = { id: 7, isDestroyed: () => false, isVisible: () => false }
+    const visibleOther = { id: 8, isDestroyed: () => false, isVisible: () => true }
+    vi.mocked(electron.BrowserWindow.fromWebContents).mockReturnValue(
+      hiddenSender as unknown as import('electron').BrowserWindow,
+    )
+    vi.mocked(electron.BrowserWindow.getAllWindows).mockReturnValue([
+      hiddenSender,
+      visibleOther,
+    ] as unknown as import('electron').BrowserWindow[])
+
+    const ctx = makeCtx({ templates: [{ id: 'x', name: 'X' }] })
+    registerProjectsIpc(ctx)
+
+    await expect(
+      invoke(ProjectsChannel.Create, { name: 'X', path: '/abs/t', templateId: 'x' }),
+    ).rejects.toThrow('boom')
+
+    const call = showMessageBox.mock.calls[0]! as unknown[]
+    expect(call[0], '不能挂在隐藏窗口上').toBe(visibleOther)
   })
 })
 

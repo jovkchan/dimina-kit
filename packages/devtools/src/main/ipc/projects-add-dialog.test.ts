@@ -234,6 +234,7 @@ vi.mock('electron', () => {
     removeListener = this.em.removeListener.bind(this.em)
     emit = this.em.emit.bind(this.em)
     isDestroyed = () => this.destroyed
+    isVisible = () => true
     getContentSize = () => [1280, 980]
     setIcon = vi.fn()
     setTitle = vi.fn()
@@ -247,6 +248,7 @@ vi.mock('electron', () => {
     loadFile = vi.fn(() => Promise.resolve())
     loadURL = vi.fn(() => Promise.resolve())
     static getAllWindows = vi.fn(() => [] as BrowserWindow[])
+    static fromWebContents = vi.fn(() => null as BrowserWindow | null)
   }
 
   const sessionStub = {

@@ -8,6 +8,7 @@
  * `GIT_TERMINAL_PROMPT=0` 避免 GUI 挂死。
  */
 import { execFile } from 'node:child_process'
+import fsSync from 'node:fs'
 import { promisify } from 'node:util'
 import type {
   GitMergeOptions,
@@ -45,7 +46,15 @@ async function run(cwd: string, args: string[]): Promise<string> {
       stderr: stderr || (err as Error).message,
     })
     if (code === 'ENOENT') {
-      throw new GitError('未找到 git 命令，请先安装 Git 并确保它在 PATH 中', 'unavailable')
+      // 同 index.ts：ENOENT 也可能是 cwd 不存在，别让用户去重装 git。
+      if (!fsSync.existsSync(cwd)) {
+        throw new GitError(`项目目录不存在：${cwd}。请确认目录没有被移动或删除。`, 'not-a-repo')
+      }
+      throw new GitError(
+        '未找到 git 命令。请先安装 Git（https://git-scm.com/downloads），' +
+          '安装后重启本工具；若已安装，请确认 git 在系统 PATH 中。',
+        'unavailable',
+      )
     }
     throw new GitError(stderr || stdout || (err as Error).message, 'failed')
   }

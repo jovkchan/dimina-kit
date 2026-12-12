@@ -55,6 +55,17 @@ export function cjsSiblingPreloadPath(preloadPath: string): string {
 export const mainPreloadPath = path.join(devtoolsPackageRoot, 'dist/preload/windows/main.cjs')
 
 /**
+ * 应用图标（窗口 / 任务栏）。
+ *
+ * 打包后 Windows 直接用 exe 内嵌的图标，但**开发时**任务栏会显示 Electron
+ * 默认图标 —— 显式给窗口一个 icon 才能两边一致。
+ *
+ * 用 `build/icon.png`（768x768）：Electron 的 `icon` 接受 PNG，Windows 会自己
+ * 缩放到任务栏需要的尺寸。打包后该文件在 asar 里，Electron 能直接读。
+ */
+export const appIconPath = path.join(devtoolsPackageRoot, 'build/icon.png')
+
+/**
  * Session-registered toolbar-runtime preload bundle (the reverse
  * size-advertiser, self-guarded by the `--dimina-host-toolbar` marker +
  * `isMainFrame`). Registered on `session.defaultSession` via

@@ -36,7 +36,7 @@ describe('OverlayChannel.Ready: single registration across overlay-owning ipc mo
         showProjectCreateDialog: vi.fn(),
         hideProjectCreateDialog: vi.fn(),
       },
-      notify: { projectCreateSubmitted: vi.fn() },
+      notify: { projectCreateSubmitted: vi.fn(), projectCreateFailed: vi.fn() },
     })
 
     ;(ipcMain as unknown as EventEmitter).emit(OverlayChannel.Ready, { sender: { id: 7 } })

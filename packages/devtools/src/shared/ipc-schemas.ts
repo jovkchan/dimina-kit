@@ -137,10 +137,18 @@ export const ProjectCreateShowSchema = z.tuple([
 ])
 
 /** projectCreate:submit — the collected create-project form. */
+/**
+ * projectCreate:submit — the collected create-project form.
+ *
+ * 只收 `parentDir`（父目录），不收 `path`：实际目录由主进程按
+ * `<parentDir>/<appId>` 决定（appId 由服务端生成，客户端无法预先拼出路径）。
+ * 这里曾经要求 `path`，而对话框从不传它 —— 校验必然失败，提交被静默丢弃，
+ * 表现就是"点创建后对话框消失、界面卡住、没有任何请求"。
+ */
 export const ProjectCreateSubmitSchema = z.tuple([
   z.object({
     name: z.string().min(1),
-    path: AbsolutePath,
+    parentDir: AbsolutePath,
     templateId: z.string().min(1),
   }),
 ])

@@ -293,8 +293,16 @@ describe('createProject — happy path', () => {
  * fully-async, pure-JS-path copy implementation and never reaches that
  * native binding.
  */
-describe('createProject — async copy avoids fs.cpSync native fast path', () => {
-  it('copies the template source via fs.promises.cp, never fs.cpSync', async () => {
+describe('createProject — 模板复制必须 asar 安全', () => {
+  /**
+   * 打包后模板在 `app.asar` 里，而 `fs.cp` / `fs.cpSync` 的目录遍历走原生
+   * 文件系统调用，读不到 asar 虚拟层 —— 真实故障是打包版新建项目报
+   * `ENOENT, templates/tablet-landscape not found in .../app.asar`。
+   *
+   * 所以这里钉住：复制走 `readdir` + `copyFile`（都支持 asar），
+   * 且**绝不**调用 `fs.cp` / `fs.cpSync`。
+   */
+  it('用 readdir + copyFile 复制模板，不调用 fs.cp / fs.cpSync', async () => {
     const target = path.join(makeTmpDir(), 'new')
     const fixture = makeFixtureTemplate()
     const ctx = makeCtx({
@@ -309,6 +317,8 @@ describe('createProject — async copy avoids fs.cpSync native fast path', () =>
 
     const cpSyncSpy = vi.spyOn(fs, 'cpSync')
     const cpAsyncSpy = vi.spyOn(fs.promises, 'cp')
+    const readdirSpy = vi.spyOn(fs.promises, 'readdir')
+    const copyFileSpy = vi.spyOn(fs.promises, 'copyFile')
 
     try {
       await createProject(
@@ -316,22 +326,21 @@ describe('createProject — async copy avoids fs.cpSync native fast path', () =>
         ctx,
       )
 
-      expect(cpSyncSpy).not.toHaveBeenCalled()
-      expect(cpAsyncSpy).toHaveBeenCalledTimes(1)
-      expect(cpAsyncSpy).toHaveBeenCalledWith(
-        fixture,
-        target,
-        expect.objectContaining({ recursive: true, force: true }),
-      )
-      // The copy still actually happened.
+      expect(cpSyncSpy, 'fs.cpSync 读不到 asar').not.toHaveBeenCalled()
+      expect(cpAsyncSpy, 'fs.cp 读不到 asar').not.toHaveBeenCalled()
+      expect(readdirSpy, '必须用 readdir 遍历（支持 asar）').toHaveBeenCalled()
+      expect(copyFileSpy, '必须用 copyFile 复制（支持 asar）').toHaveBeenCalled()
+      // 复制真的发生了。
       expect(fs.existsSync(path.join(target, 'app.json'))).toBe(true)
     } finally {
       cpSyncSpy.mockRestore()
       cpAsyncSpy.mockRestore()
+      readdirSpy.mockRestore()
+      copyFileSpy.mockRestore()
     }
   })
 
-  it('propagates a template-copy failure as an awaited rejection from createProject(...)', async () => {
+  it('复制失败时 createProject 以 rejection 冒出来（不吞成成功）', async () => {
     const target = path.join(makeTmpDir(), 'new')
     const fixture = makeFixtureTemplate()
     const ctx = makeCtx({
@@ -347,8 +356,8 @@ describe('createProject — async copy avoids fs.cpSync native fast path', () =>
     const copyError = new Error(
       'simulated copy failure (e.g. EPERM on a restricted path)',
     )
-    const cpAsyncSpy = vi
-      .spyOn(fs.promises, 'cp')
+    const copyFileSpy = vi
+      .spyOn(fs.promises, 'copyFile')
       .mockRejectedValue(copyError)
 
     try {
@@ -359,7 +368,7 @@ describe('createProject — async copy avoids fs.cpSync native fast path', () =>
         ),
       ).rejects.toThrow(copyError.message)
     } finally {
-      cpAsyncSpy.mockRestore()
+      copyFileSpy.mockRestore()
     }
   })
 })
