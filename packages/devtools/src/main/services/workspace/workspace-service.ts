@@ -9,6 +9,7 @@ import * as repo from '../projects/project-repository.js'
 import { reportRebuildStatus } from './rebuild-status.js'
 import type {
   Project,
+  ProjectInfo,
   ProjectPages,
   ProjectSettings,
 } from '../projects/project-repository.js'
@@ -94,6 +95,8 @@ export interface WorkspaceService {
   getCompileModeState(projectPath?: string): CompileModeSnapshot
   applyCompileModeCommand(command: CompileModeCommand): Promise<CompileModeChange>
   getProjectSettings(projectPath: string): ProjectSettings
+  /** Project facts for the settings panel, read from the project's own files. */
+  getProjectInfo(projectPath: string): ProjectInfo
   updateProjectSettings(
     projectPath: string,
     patch: Partial<ProjectSettings>,
@@ -461,6 +464,7 @@ export function createWorkspaceService(ctx: WorkbenchContext): WorkspaceService 
     // Per-project settings (uploadWithSourceMap etc.) live in the project's
     // own `project.config.json`, not the registry — keep direct repo calls.
     getProjectSettings: (projectPath) => repo.getProjectSettings(projectPath),
+    getProjectInfo: (projectPath) => repo.getProjectInfo(projectPath),
     updateProjectSettings: (projectPath, patch) =>
       repo.updateProjectSettings(projectPath, patch),
   }

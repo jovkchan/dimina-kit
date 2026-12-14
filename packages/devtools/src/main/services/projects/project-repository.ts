@@ -473,6 +473,59 @@ export function getProjectSettings(projectPath: string): ProjectSettings {
   }
 }
 
+/**
+ * The project facts the settings panel shows.
+ *
+ * Every field is read from the project's own files (`project.config.json`,
+ * `app.json`) rather than from our registry, so the panel reports what the
+ * project actually is — a hand-edited appid or a renamed project shows up
+ * without re-importing.
+ */
+export interface ProjectInfo {
+  /** Absolute project directory. */
+  path: string
+  /** Display name from `projectname`, falling back to the directory name. */
+  name: string
+  /** `project.config.json` appid; null when absent or blank. */
+  appId: string | null
+  /** Mini-program or mini-game, derived the same way the compiler does. */
+  type: ProjectType
+  /** Declared page count (`app.json` pages; 1 for a mini-game). */
+  pageCount: number
+  /** Entry page path, or '' when the manifest is unreadable. */
+  entryPagePath: string
+  /** `miniprogramRoot` when the project nests its source in a subdirectory. */
+  miniprogramRoot: string | null
+}
+
+export function getProjectInfo(projectPath: string): ProjectInfo {
+  if (!projectPath) {
+    return {
+      path: '',
+      name: '',
+      appId: null,
+      type: 'miniprogram',
+      pageCount: 0,
+      entryPagePath: '',
+      miniprogramRoot: null,
+    }
+  }
+  const config = readProjectConfig(projectPath)
+  const rawAppId = config.appid
+  const appId = typeof rawAppId === 'string' && rawAppId.trim() ? rawAppId.trim() : null
+  const rawRoot = config.miniprogramRoot
+  const pages = getProjectPages(projectPath)
+  return {
+    path: projectPath,
+    name: readProjectName(projectPath) ?? path.basename(projectPath),
+    appId,
+    type: detectRuntimeType(projectPath),
+    pageCount: pages.pages.length,
+    entryPagePath: pages.entryPagePath,
+    miniprogramRoot: typeof rawRoot === 'string' && rawRoot.trim() ? rawRoot.trim() : null,
+  }
+}
+
 /** Persist a partial patch into the `setting` block of `project.config.json`. */
 export function updateProjectSettings(
   projectPath: string,

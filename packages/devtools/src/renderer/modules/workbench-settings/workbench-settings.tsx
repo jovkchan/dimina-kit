@@ -9,7 +9,6 @@ import {
   getMcpStatus,
   getWorkbenchSettings,
   onWorkbenchSettingsInit,
-  restartWorkbench,
   saveWorkbenchSettings,
   setWorkbenchTheme,
 } from '@/shared/api'
@@ -19,7 +18,7 @@ import type {
   WorkbenchSettingsValue,
   ThemeSource,
 } from '@/shared/api'
-import { computeMcpNeedsRestart, McpTab } from './mcp-settings-tab'
+import { McpTab } from './mcp-settings-tab'
 import { ServerSettingsSection } from './server-settings-section'
 import type { ServerSettingsValue } from '@/shared/api'
 
@@ -310,17 +309,8 @@ export default function WorkbenchSettings() {
     flashSaved()
   }
 
-  async function handleRestart() {
-    const next = buildSettingsFromInputs()
-    if (!next) return
-    setSettings(next)
-    await saveWorkbenchSettings(next)
-    await restartWorkbench()
-  }
-
   const pendingSettings = buildSettingsFromInputs() ?? settings
   const needsRestart = computeNeedsRestart(cdpStatus, pendingSettings.cdp)
-  const mcpNeedsRestart = computeMcpNeedsRestart(mcpStatus, pendingSettings.mcp)
 
   return (
     <div className="flex flex-col h-screen bg-surface text-text">
@@ -362,9 +352,7 @@ export default function WorkbenchSettings() {
             onMcpPortInputChange={setMcpPortInput}
             mcpStatus={mcpStatus}
             mcpPort={pendingSettings.mcp.port}
-            needsRestart={mcpNeedsRestart}
             onSave={handleSave}
-            onRestart={handleRestart}
             saved={saved}
           />
         )}

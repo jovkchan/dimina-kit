@@ -17,10 +17,37 @@ import { devtoolsPackageRoot } from '../../utils/paths.js'
 import { connectTarget, setCdpPort } from './target-manager.js'
 import { recordMcpFailed, recordMcpStarted, recordMcpStopped } from './status.js'
 import { registerCommonTargetTools } from './tool-registry.js'
+import { registerCheckTools } from './tools/check-tools.js'
 import { registerContextTools } from './tools/context-tools.js'
+import { registerFileTools } from './tools/file-tools.js'
+import { registerGitTools } from './tools/git-tools.js'
+import { registerPreviewTools } from './tools/preview-tools.js'
 import { registerProjectTools, type McpProjectHost } from './tools/project-tools.js'
 import { registerSimulatorTools } from './tools/simulator-tools.js'
+import { registerSkillsTools } from './tools/skills-tools.js'
+import { registerUploadTools } from './tools/upload-tools.js'
 import { registerWorkbenchTools } from './tools/workbench-tools.js'
+import type { McpPreviewSurface } from './preview-surface.js'
+import type { McpProjectFsHost } from './project-fs-surface.js'
+import type { McpSkillsHost } from './skills.js'
+import type { McpGitHost } from './tools/git-tools.js'
+import type { McpUploadHost } from './upload-surface.js'
+import type { McpCheckHost } from './project-checks.js'
+
+/**
+ * Everything the tool surface needs from the main process. Assembled once by
+ * the app; each host resolves the CURRENT project per call, so a tool call
+ * always acts on the project the user is working in.
+ */
+export interface McpServerHosts {
+  project: McpProjectHost
+  preview: McpPreviewSurface
+  skills: McpSkillsHost
+  files: McpProjectFsHost
+  git: McpGitHost
+  upload: McpUploadHost
+  checks: McpCheckHost
+}
 
 /**
  * 版本号从包根目录的 package.json 读。
@@ -35,7 +62,7 @@ const pkg = JSON.parse(
   fs.readFileSync(path.join(devtoolsPackageRoot, 'package.json'), 'utf8'),
 ) as { version: string }
 
-function buildServer(projectHost: McpProjectHost): McpServer {
+function buildServer(hosts: McpServerHosts): McpServer {
   const server = new McpServer({
     name: '@dimina-kit/devtools',
     version: pkg.version,
@@ -53,7 +80,25 @@ function buildServer(projectHost: McpProjectHost): McpServer {
   registerContextTools(server)
 
   // Project lifecycle (open/close/status/wait/compile logs).
-  registerProjectTools(server, projectHost)
+  registerProjectTools(server, hosts.project)
+
+  // Preview window: pop out / focus / refresh.
+  registerPreviewTools(server, hosts.preview)
+
+  // SKILLS: Markdown guidance (project > user > builtin).
+  registerSkillsTools(server, hosts.skills)
+
+  // Project files: list / read / write / delete, sandboxed to the project.
+  registerFileTools(server, hosts.files)
+
+  // Git: inspect, stage, commit, push (writes require confirm).
+  registerGitTools(server, hosts.git)
+
+  // Upload: preview the chain, then run it (requires confirm).
+  registerUploadTools(server, hosts.upload)
+
+  // Structural checks: read-only validation of the project.
+  registerCheckTools(server, hosts.checks)
 
   return server
 }
@@ -61,7 +106,7 @@ function buildServer(projectHost: McpProjectHost): McpServer {
 export function startMcpServer(
   resolvedCdpPort: number,
   mcpPort: number,
-  projectHost: McpProjectHost,
+  hosts: McpServerHosts,
 ): Disposable {
   setCdpPort(resolvedCdpPort)
 
@@ -87,7 +132,7 @@ export function startMcpServer(
         // closures over already-shared module-level state (target-manager's
         // CDP connections/listeners) — it has no per-call side effects, so
         // building N servers is cheap and duplicates nothing.
-        await buildServer(projectHost).connect(transport)
+        await buildServer(hosts).connect(transport)
       } catch (err) {
         transports.delete(transport.sessionId)
         // `connect()` calls `transport.start()` (writes the SSE 200 + headers)

@@ -232,6 +232,7 @@ export const SettingsChannel = {
   SetVisible: 'settings:setVisible',
   ProjectSettingsChanged: 'settings:projectSettingsChanged',
   Init: 'settings:init',
+  GetProjectOwner: 'settings:getProjectOwner',
 } as const
 
 // ── Updates (UpdateManager) ──────────────────────────────────────────────

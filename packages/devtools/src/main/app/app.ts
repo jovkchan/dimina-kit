@@ -729,14 +729,25 @@ export async function createDevtoolsRuntime(
 
   const automation = await setupAutomation(instance, activeProjectContext, router)
   if (automation) appRegistry.add(automation)
-  const mcp = setupMcp(createTargetForMcp({
-    list: () => workbenchWindows.list(),
-    activeContext: activeProjectContext,
-    // `close()` (not `destroy()`) so the window's own close handling runs the
-    // same teardown a user-driven close does.
-    close: (window) => { if (!window.isDestroyed()) window.close() },
-  }), createOpenForMcp(workbenchWindows))
-  if (mcp) appRegistry.add(mcp)
+  const mcp = setupMcp({
+    currentProject: createTargetForMcp({
+      list: () => workbenchWindows.list(),
+      activeContext: activeProjectContext,
+      // `close()` (not `destroy()`) so the window's own close handling runs the
+      // same teardown a user-driven close does.
+      close: (window) => { if (!window.isDestroyed()) window.close() },
+    }),
+    openProjectWindow: createOpenForMcp(workbenchWindows),
+    // Preview commands act on the project window the user is in; the launcher
+    // context owns no simulator, so a call with no project open reports that.
+    activePreviewContext: activeProjectContext,
+    // Upload needs the login session and the mps address of the CURRENT
+    // environment: the user can switch servers while a client is connected.
+    currentSession: () => auth?.current() ?? null,
+    mpsBaseUrl: () =>
+      resolveServerEndpoints(loadWorkbenchSettings())?.mpsBaseUrl ?? config.mpsBaseUrl ?? '',
+  })
+  appRegistry.add(mcp)
 
   // The list window opens no project, so its close needs none of the workbench
   // teardown: just unregister its context, or a recycled `webContents.id`

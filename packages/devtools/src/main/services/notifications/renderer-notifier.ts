@@ -21,7 +21,7 @@ import {
   ViewChannel,
 } from '../../../shared/ipc-channels-overlays.js'
 import type { WorkbenchSettings } from '../settings/index.js'
-import type { ProjectSettings, ProjectType } from '../projects/project-repository.js'
+import type { ProjectInfo, ProjectSettings, ProjectType } from '../projects/project-repository.js'
 import type { UpdateInfo } from '../../../shared/types.js'
 
 /**
@@ -86,6 +86,8 @@ export interface CompileLogPayload {
 export interface SettingsInitPayload {
   projectPath: string
   projectSettings: ProjectSettings
+  /** Project facts for the 项目配置 tab; absent when no project is open. */
+  projectInfo?: ProjectInfo
 }
 
 /**

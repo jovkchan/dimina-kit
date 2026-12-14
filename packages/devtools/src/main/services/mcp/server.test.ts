@@ -32,6 +32,7 @@ import type { Disposable } from '@dimina-kit/electron-deck/main'
 import { createCompileLogBuffer } from '../workspace/compile-log-buffer.js'
 import { createSessionStatusStore } from '../workspace/session-status-store.js'
 import type { McpProjectHost } from './tools/project-tools.js'
+import type { McpServerHosts } from './server.js'
 
 vi.mock('./target-manager.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./target-manager.js')>()
@@ -202,10 +203,38 @@ function createProjectHost(): McpProjectHost {
   }
 }
 
+/** The full host set the server registers tools from; only `project` matters here. */
+function createHosts(): McpServerHosts {
+  return {
+    project: createProjectHost(),
+    preview: {
+      open: vi.fn(() => false),
+      close: vi.fn(() => false),
+      focus: vi.fn(() => false),
+      state: vi.fn(() => ({ detached: false, projectPath: null, route: '' })),
+      refreshStyles: vi.fn(() => false),
+      rebuild: vi.fn(async () => ({ supported: false })),
+    },
+    skills: {
+      projectRoot: () => '',
+      userDir: () => '',
+      builtinDir: () => '',
+    },
+    files: { projectRoot: () => '' },
+    git: { projectRoot: () => '' },
+    upload: {
+      projectRoot: () => '',
+      session: () => null,
+      mpsBaseUrl: () => '',
+    },
+    checks: { projectRoot: () => '' },
+  }
+}
+
 beforeEach(async () => {
   port = await getFreePort()
   // resolvedCdpPort is irrelevant: connectTarget/setCdpPort are stubbed above.
-  disposable = startMcpServer(19222, port, createProjectHost())
+  disposable = startMcpServer(19222, port, createHosts())
   await waitForListening(port)
 })
 

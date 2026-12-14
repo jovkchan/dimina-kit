@@ -1,4 +1,4 @@
-/**
+﻿/**
  * MCP project lifecycle tools — the compile loop exposed to MCP clients.
  *
  * Contracts pinned here:
@@ -16,6 +16,7 @@
  *  - compile_logs is a cursor read over the buffer (stream filter included)
  */
 import { describe, it, expect, vi } from 'vitest'
+import path from 'node:path'
 import { createCompileLogBuffer } from '../../workspace/compile-log-buffer.js'
 import { createSessionStatusStore } from '../../workspace/session-status-store.js'
 import type { McpOpenedProject } from '../opened-project.js'
@@ -24,6 +25,14 @@ import {
   type McpProjectHost,
   type McpProjectTarget,
 } from './project-tools.js'
+
+/**
+ * The tool resolves the caller's path with `path.resolve`, so a POSIX literal
+ * would become `D:\proj\demo` on Windows and never match the mocked workspace.
+ * Deriving the fixture from `path.resolve` keeps the assertions about the
+ * tool's behaviour rather than the host platform.
+ */
+const PROJECT_DIR = path.resolve('/proj/demo')
 
 interface ToolResult {
   content: { type: string; text: string }[]
@@ -108,20 +117,20 @@ describe('project_open', () => {
     vi.mocked(host.requestOpenInUi).mockImplementation(async () => {
       opened.sessionStatus.record({ status: 'compiling', message: '编译中' })
       opened.sessionStatus.record({ status: 'ready', message: '编译完成' })
-      vi.mocked(opened.workspace.getProjectPath).mockReturnValue('/proj/demo')
+      vi.mocked(opened.workspace.getProjectPath).mockReturnValue(PROJECT_DIR)
       vi.mocked(opened.workspace.hasActiveSession).mockReturnValue(true)
       return opened
     })
     const { call } = captureTools(host)
 
-    const result = await call('project_open', { path: '/proj/demo', timeoutMs: 1000 })
+    const result = await call('project_open', { path: PROJECT_DIR, timeoutMs: 1000 })
 
-    expect(host.workspace.addProject).toHaveBeenCalledWith('/proj/demo')
-    expect(host.requestOpenInUi).toHaveBeenCalledWith({ name: 'demo', path: '/proj/demo' })
+    expect(host.workspace.addProject).toHaveBeenCalledWith(PROJECT_DIR)
+    expect(host.requestOpenInUi).toHaveBeenCalledWith({ name: 'demo', path: PROJECT_DIR })
     expect(result.isError).toBeUndefined()
     expect(parse(result)).toMatchObject({
       phase: 'ready',
-      projectPath: '/proj/demo',
+      projectPath: PROJECT_DIR,
       sessionActive: true,
     })
   })
@@ -131,7 +140,7 @@ describe('project_open', () => {
     const host = makeHost(undefined, opened)
     const { call } = captureTools(host)
 
-    const pending = call('project_open', { path: '/proj/demo', timeoutMs: 1000 })
+    const pending = call('project_open', { path: PROJECT_DIR, timeoutMs: 1000 })
     let done = false
     void pending.then(() => { done = true })
 
@@ -146,7 +155,7 @@ describe('project_open', () => {
       'another project window settling must never be reported as this open result',
     ).toBe(false)
 
-    vi.mocked(opened.workspace.getProjectPath).mockReturnValue('/proj/demo')
+    vi.mocked(opened.workspace.getProjectPath).mockReturnValue(PROJECT_DIR)
     vi.mocked(opened.workspace.hasActiveSession).mockReturnValue(true)
     opened.sessionStatus.record({ status: 'ready', message: '编译完成' })
 
@@ -155,7 +164,7 @@ describe('project_open', () => {
     expect(
       parse(result),
       'the reported status describes the project that was opened',
-    ).toMatchObject({ projectPath: '/proj/demo', message: '编译完成' })
+    ).toMatchObject({ projectPath: PROJECT_DIR, message: '编译完成' })
   })
 
   it('never accepts the empty store of a brand-new window as its own result', async () => {
@@ -163,7 +172,7 @@ describe('project_open', () => {
     const host = makeHost(undefined, opened)
     const { call } = captureTools(host)
 
-    const pending = call('project_open', { path: '/proj/demo', timeoutMs: 1000 })
+    const pending = call('project_open', { path: PROJECT_DIR, timeoutMs: 1000 })
     let done = false
     void pending.then(() => { done = true })
     // Macrotask flush: lets the handler run through its awaits and reach the
@@ -188,7 +197,7 @@ describe('project_open', () => {
     })
     const { call } = captureTools(host)
 
-    const result = await call('project_open', { path: '/proj/demo', timeoutMs: 1000 })
+    const result = await call('project_open', { path: PROJECT_DIR, timeoutMs: 1000 })
     expect(result.isError).toBe(true)
     expect(result.content[0]!.text).toContain('编译失败')
     expect(result.content[0]!.text).toContain('compile_logs')
@@ -199,7 +208,7 @@ describe('project_open', () => {
     vi.mocked(host.requestOpenInUi).mockRejectedValue(new Error('编辑器服务端口被占用'))
     const { call } = captureTools(host)
 
-    const result = await call('project_open', { path: '/proj/demo', timeoutMs: 1000 })
+    const result = await call('project_open', { path: PROJECT_DIR, timeoutMs: 1000 })
     expect(result.isError).toBe(true)
     expect(result.content[0]!.text).toContain('编辑器服务端口被占用')
   })
@@ -218,13 +227,13 @@ describe('project_open', () => {
 
   it('short-circuits when the same project is already open and ready', async () => {
     const host = makeHost({
-      getProjectPath: vi.fn(() => '/proj/demo'),
+      getProjectPath: vi.fn(() => PROJECT_DIR),
       hasActiveSession: vi.fn(() => true),
     })
     host.sessionStatus.record({ status: 'ready', message: '编译完成' })
     const { call } = captureTools(host)
 
-    const result = await call('project_open', { path: '/proj/demo', timeoutMs: 1000 })
+    const result = await call('project_open', { path: PROJECT_DIR, timeoutMs: 1000 })
     expect(parse(result)).toMatchObject({ phase: 'ready', note: 'project already open' })
     expect(host.requestOpenInUi).not.toHaveBeenCalled()
     expect(host.workspace.addProject).not.toHaveBeenCalled()
@@ -234,7 +243,7 @@ describe('project_open', () => {
     const opened = newWindow()
     const host = makeHost({
       hasProject: vi.fn(async () => true),
-      listProjects: vi.fn(async () => [{ name: '我的小程序', path: '/proj/demo' }]),
+      listProjects: vi.fn(async () => [{ name: '我的小程序', path: PROJECT_DIR }]),
     }, opened)
     vi.mocked(host.requestOpenInUi).mockImplementation(async () => {
       opened.sessionStatus.record({ status: 'compiling', message: '' })
@@ -243,16 +252,16 @@ describe('project_open', () => {
     })
     const { call } = captureTools(host)
 
-    await call('project_open', { path: '/proj/demo', timeoutMs: 1000 })
+    await call('project_open', { path: PROJECT_DIR, timeoutMs: 1000 })
     expect(host.workspace.addProject).not.toHaveBeenCalled()
-    expect(host.requestOpenInUi).toHaveBeenCalledWith({ name: '我的小程序', path: '/proj/demo' })
+    expect(host.requestOpenInUi).toHaveBeenCalledWith({ name: '我的小程序', path: PROJECT_DIR })
   })
 })
 
 describe('project_close', () => {
   it('closes the session and pushes the renderer back to the list', async () => {
     const host = makeHost({
-      getProjectPath: vi.fn(() => '/proj/demo'),
+      getProjectPath: vi.fn(() => PROJECT_DIR),
       hasActiveSession: vi.fn(() => true),
     })
     const { call } = captureTools(host)
@@ -302,7 +311,7 @@ describe('project_status', () => {
 
   it("reports 'ready' with a live session", async () => {
     const host = makeHost({
-      getProjectPath: vi.fn(() => '/proj/demo'),
+      getProjectPath: vi.fn(() => PROJECT_DIR),
       hasActiveSession: vi.fn(() => true),
     })
     host.sessionStatus.record({ status: 'ready', message: '编译完成' })
@@ -310,7 +319,7 @@ describe('project_status', () => {
 
     expect(parse(await call('project_status'))).toMatchObject({
       phase: 'ready',
-      projectPath: '/proj/demo',
+      projectPath: PROJECT_DIR,
       sessionActive: true,
     })
   })

@@ -13,6 +13,8 @@ import { WorkbenchSettingsChannel } from '../../shared/ipc-channels.js'
 import { SettingsChannel } from '../../shared/ipc-channels-overlays.js'
 import { DEFAULT_CDP_PORT } from '../../shared/constants.js'
 import { getMcpStatus } from '../services/mcp/status.js'
+import { applyMcpRuntimeSettings } from '../services/mcp/runtime.js'
+import { createMpsAppCreator } from '../services/mps/index.js'
 import {
   SettingsProjectSettingsChangedSchema,
   SettingsSetVisibleSchema,
@@ -27,7 +29,7 @@ import { toIpcContextSource, type IpcInput } from '../utils/ipc-context-source.j
 
 type SettingsIpcCtx = Pick<
   WorkbenchContext,
-  'views' | 'notify' | 'workspace' | 'rendererDir' | 'senderPolicy'
+  'views' | 'notify' | 'workspace' | 'rendererDir' | 'senderPolicy' | 'auth' | 'mpsBaseUrl'
 >
 
 export function registerSettingsIpc(input: IpcInput<SettingsIpcCtx>): Disposable {
@@ -43,6 +45,9 @@ export function registerSettingsIpc(input: IpcInput<SettingsIpcCtx>): Disposable
       )
       saveWorkbenchSettings(settings as WorkbenchSettings)
       applyTheme((settings.theme as ThemeSource | undefined) ?? 'system')
+      // MCP is reconciled here rather than at boot only: the switch and the
+      // port are meant to take effect on save, without restarting the app.
+      applyMcpRuntimeSettings((settings as WorkbenchSettings).mcp)
       return { success: true }
     })
     .handleRouted(WorkbenchSettingsChannel.SetTheme, (_ctx, _e, ...args: unknown[]) => {
@@ -88,6 +93,7 @@ export function registerSettingsIpc(input: IpcInput<SettingsIpcCtx>): Disposable
         ctx.notify.settingsInit({
           projectPath,
           projectSettings: ctx.workspace.getProjectSettings(projectPath),
+          projectInfo: projectPath ? ctx.workspace.getProjectInfo(projectPath) : undefined,
         })
       } else {
         ctx.views.hideSettings()
@@ -103,6 +109,42 @@ export function registerSettingsIpc(input: IpcInput<SettingsIpcCtx>): Disposable
         ctx.workspace.getProjectPath(),
         patch as Partial<ProjectSettings>,
       )
+    })
+    .handleRouted(SettingsChannel.GetProjectOwner, async (ctx) => {
+      const projectPath = ctx.workspace.getProjectPath()
+      const appId = projectPath ? ctx.workspace.getProjectInfo(projectPath).appId : null
+      const session = ctx.auth?.current()
+      if (!appId || !session) {
+        return { appId, owner: null, reason: appId ? 'not-logged-in' : 'no-appid' }
+      }
+      const mpsBaseUrl = ctx.mpsBaseUrl ?? `${ctx.auth!.baseUrl()}/mps`
+      try {
+        const apps = await createMpsAppCreator({ baseUrl: mpsBaseUrl, token: session.token }).listApps()
+        const match = apps.find((app) => app.appId === appId)
+        // `/v1/dev/app/list` only returns apps the caller is responsible for, so
+        // a match means the signed-in user owns it. No match means the app
+        // belongs to someone else (or is not visible to this account).
+        return {
+          appId,
+          owner: match
+            ? {
+                userName: session.user.userName,
+                nickName: session.user.nickName,
+                employeeNo: session.user.employeeNo,
+                deptName: session.user.deptName,
+                isCurrentUser: true,
+              }
+            : null,
+          reason: match ? null : 'not-owner',
+        }
+      } catch (err) {
+        return {
+          appId,
+          owner: null,
+          reason: 'lookup-failed',
+          error: err instanceof Error ? err.message : String(err),
+        }
+      }
     })
 }
 

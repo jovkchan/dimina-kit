@@ -27,6 +27,9 @@ files:
   - dist/**/*
   - package.json
   - templates/**/*
+  # 内置 SKILLS：随应用发布的底座规范与小程序风格规范，MCP 的 skills_* 工具
+  # 从这里读取。项目根目录 SKILLS/ 与用户目录 skills/ 可覆盖同名技能。
+  - skills/**/*
   # 窗口图标（appIconPath 指向 build/icon.png）。打包后从 asar 里读。
   - build/icon.png
   - '!**/*.map'

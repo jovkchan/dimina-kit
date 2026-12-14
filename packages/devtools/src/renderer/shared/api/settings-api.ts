@@ -72,11 +72,41 @@ export interface ProjectSettingsPatch {
   uploadWithSourceMap?: boolean
 }
 
+/** Project facts shown in the 项目配置 tab. */
+export interface ProjectInfo {
+  path: string
+  name: string
+  appId: string | null
+  type: 'miniprogram' | 'minigame'
+  pageCount: number
+  entryPagePath: string
+  miniprogramRoot: string | null
+}
+
+/** Who owns the project's appId, as far as the server can tell. */
+export interface ProjectOwner {
+  userName: string
+  nickName: string
+  employeeNo: string
+  deptName: string
+  /** True when the owner is the signed-in user. */
+  isCurrentUser: boolean
+}
+
+export interface ProjectOwnerResult {
+  appId: string | null
+  owner: ProjectOwner | null
+  /** Why `owner` is null: no appid, not logged in, not the owner, or lookup failed. */
+  reason: 'no-appid' | 'not-logged-in' | 'not-owner' | 'lookup-failed' | null
+  error?: string
+}
+
 export interface SettingsInitPayload {
   projectPath: string
   projectSettings?: {
     uploadWithSourceMap: boolean
   }
+  projectInfo?: ProjectInfo
 }
 
 export interface WorkbenchSettingsInitPayload {
@@ -104,6 +134,18 @@ export function onSettingsInit(
   handler: (payload: SettingsInitPayload) => void,
 ): () => void {
   return on<[SettingsInitPayload]>(SettingsChannel.Init, (payload) => handler(payload))
+}
+
+/**
+ * Ask who owns the open project's appId.
+ *
+ * The server's `/v1/dev/app/list` only returns apps the caller is responsible
+ * for, so a match means the signed-in user owns it; no match means it belongs
+ * to someone else. Resolved on demand (not in the init payload) because it
+ * needs a network round trip.
+ */
+export function getProjectOwner(): Promise<ProjectOwnerResult> {
+  return invoke<ProjectOwnerResult>(SettingsChannel.GetProjectOwner)
 }
 
 // ── Standalone workbench-settings window ─────────────────────────────────────

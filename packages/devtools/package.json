@@ -28,6 +28,7 @@
     "!dist/**/*.js.map",
     "!dist/**/*.d.ts.map",
     "templates",
+    "skills",
     "README.md",
     "LICENSE"
   ],

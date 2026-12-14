@@ -1,12 +1,24 @@
 import { app } from 'electron'
+import path from 'node:path'
 import type { WorkbenchAppInstance } from './app.js'
 import { startAutomationServer } from '../services/automation/index.js'
 import {
-  startMcpServer,
+  createMcpRuntime,
+  createPreviewSurfaceForMcp,
+  setActiveMcpRuntime,
   type McpOpenedProject,
+  type McpPreviewContext,
+  type McpProjectFsHost,
   type McpProjectTarget,
+  type McpRuntime,
+  type McpSkillsHost,
+  type McpUploadHost,
+  type McpUploadSession,
+  type McpCheckHost,
 } from '../services/mcp/index.js'
+import type { McpGitHost } from '../services/mcp/tools/git-tools.js'
 import { loadWorkbenchSettings } from '../services/settings/index.js'
+import { devtoolsPackageRoot } from '../utils/paths.js'
 import type { Disposable } from '@dimina-kit/electron-deck/main'
 
 /** Parse --auto, --auto-port, --project from process.argv. */
@@ -53,22 +65,75 @@ export async function setupAutomation(
   return { dispose: () => server.close() }
 }
 
-export function setupMcp(
-  currentProject: () => McpProjectTarget,
-  openProjectWindow: (project: { path: string; name: string }) => Promise<McpOpenedProject>,
-): Disposable | null {
-  const settings = loadWorkbenchSettings()
-  if (!settings.mcp.enabled) return null
+export interface SetupMcpDeps {
+  /** The project window a call arriving now is aimed at. */
+  currentProject: () => McpProjectTarget
+  /** Open a project through the renderer path and hand back its window. */
+  openProjectWindow: (project: { path: string; name: string }) => Promise<McpOpenedProject>
+  /** The ACTIVE project window's context, for preview window commands. */
+  activePreviewContext: () => McpPreviewContext
+  /** Login session, or null when the app runs without a login gate. */
+  currentSession: () => McpUploadSession | null
+  /** mps base URL for the current server environment. */
+  mpsBaseUrl: () => string
+}
 
-  const cdpPortSwitch = app.commandLine.getSwitchValue('remote-debugging-port')
-  const cdpPort = cdpPortSwitch ? parseInt(cdpPortSwitch, 10) : settings.cdp.port
-  // Resolved per tool call, not once at boot: the project MCP drives lives in
-  // whichever workbench window is active, and that changes as windows open and
-  // close. Each call then holds the target it got.
-  return startMcpServer(cdpPort, settings.mcp.port, {
-    currentProject,
-    // A project opens into its own window; the renderer entry mounted there
-    // compiles it and attaches the simulator.
-    requestOpenInUi: (p) => openProjectWindow(p),
+/**
+ * Assemble the MCP tool surface and start the server when the setting is on.
+ *
+ * The returned runtime is what the settings save path drives, so toggling the
+ * switch or changing the port takes effect without a restart. Every host
+ * resolves the CURRENT project per call — a tool call must act on the project
+ * the user is working in, not the one that was open at boot.
+ */
+export function setupMcp(deps: SetupMcpDeps): McpRuntime {
+  const skills: McpSkillsHost = {
+    projectRoot: () => deps.currentProject().workspace.getProjectPath(),
+    userDir: () => path.join(app.getPath('userData'), 'skills'),
+    builtinDir: () => path.join(devtoolsPackageRoot, 'skills'),
+  }
+  const files: McpProjectFsHost = {
+    projectRoot: () => deps.currentProject().workspace.getProjectPath(),
+  }
+  const git: McpGitHost = {
+    projectRoot: () => deps.currentProject().workspace.getProjectPath(),
+  }
+  const upload: McpUploadHost = {
+    projectRoot: () => deps.currentProject().workspace.getProjectPath(),
+    // Resolved per call: the user can log in, switch servers or switch
+    // projects while a client stays connected.
+    session: () => deps.currentSession(),
+    mpsBaseUrl: () => deps.mpsBaseUrl(),
+  }
+  const checks: McpCheckHost = {
+    projectRoot: () => deps.currentProject().workspace.getProjectPath(),
+  }
+
+  const runtime = createMcpRuntime({
+    hosts: {
+      project: {
+        currentProject: deps.currentProject,
+        requestOpenInUi: deps.openProjectWindow,
+      },
+      // Resolved per call: the preview surface belongs to whichever project
+      // window is active, and that changes as windows open and close.
+      preview: createPreviewSurfaceForMcp({
+        get views() { return deps.activePreviewContext().views },
+        get workspace() { return deps.activePreviewContext().workspace },
+      }),
+      skills,
+      files,
+      git,
+      upload,
+      checks,
+    },
+    resolveCdpPort: () => {
+      const cdpPortSwitch = app.commandLine.getSwitchValue('remote-debugging-port')
+      return cdpPortSwitch ? parseInt(cdpPortSwitch, 10) : loadWorkbenchSettings().cdp.port
+    },
   })
+
+  setActiveMcpRuntime(runtime)
+  runtime.apply(loadWorkbenchSettings().mcp)
+  return runtime
 }
