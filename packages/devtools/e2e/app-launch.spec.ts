@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { DEFAULT_APP_NAME } from '../src/shared/brand'
 
 test.describe('App Launch', () => {
   test('app launches and window is visible', async ({ electronApp, mainWindow }) => {
@@ -15,7 +16,7 @@ test.describe('App Launch', () => {
 
   test('window has correct title', async ({ mainWindow }) => {
     const title = await mainWindow.title()
-    expect(title).toContain('JinYiDC DevTools')
+    expect(title).toContain(DEFAULT_APP_NAME)
   })
 
   test('main window dimensions are at least 1000x600', async ({ electronApp, mainWindow }) => {

@@ -36,7 +36,7 @@ type FrontendKind = 'floating' | 'right'
 /** Same resolution strategy as standalone-devtools-window-churn.spec.ts: the
  * floating window's own BrowserWindow title contains '调试'
  * ('全局调试' — internal-devtools-window/index.ts); the right-panel front-end
- * lives inside the main window (title 'JinYiDC DevTools'). */
+ * lives inside the main window (title = DEFAULT_APP_NAME). */
 async function getDevtoolsFrontendWcId(kind: FrontendKind): Promise<number | null> {
   return electronApp.evaluate(({ webContents, BrowserWindow }, k) => {
     const all = webContents.getAllWebContents().filter((wc) => !wc.isDestroyed())

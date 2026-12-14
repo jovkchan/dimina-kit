@@ -1,10 +1,15 @@
 appId: com.dimina.devtools
-productName: JinYiDC DevTools
+productName: 金翼小程序开发工具
 # Skip electron-builder's implicit `npm rebuild` pass: the only native
 # addons in the runtime tree (esbuild, @oxc-parser bindings) ship prebuilt
 # per-platform and never need a rebuild. A preflight guard in the release
 # workflow fails the build if any other .node binary shows up unexpectedly.
 npmRebuild: false
+# 图标与版本信息由 scripts/after-pack.mjs 写入（纯 JS 的 resedit，不下载工具）。
+# 必须挂在 afterPack 而不是 electron-builder 退出后：NSIS 安装包在 afterPack
+# 之后、进程退出之前用 win-unpacked 打包，晚一步补图标只会改到解包目录，
+# 安装出来的程序仍是 Electron 默认图标。
+afterPack: scripts/after-pack.mjs
 directories:
   output: release
   # 图标目录：electron-builder 会在这里找 icon.ico（Windows）/ icon.icns（macOS）。
@@ -47,17 +52,17 @@ mac:
   target: dmg
   category: public.app-category.developer-tools
 win:
-  # nsis 产出安装程序（`JinYiDC DevTools Setup <version>.exe`）；同时仍会生成
+  # nsis 产出安装程序（`金翼小程序开发工具 Setup <version>.exe`）；同时仍会生成
   # win-unpacked 目录，CI 的 `Compress-Archive -Path win-unpacked` 不受影响。
   target: nsis
-  # exe 文件名（`JinYiDC DevTools.exe`）。不设时用 package.json 的 `name`
+  # exe 文件名（`金翼小程序开发工具.exe`）。不设时用 package.json 的 `name`
   # （`@dimina-kit/devtools` → `@dimina-kitdevtools`，很难看）。
-  executableName: JinYiDC DevTools
+  executableName: 金翼小程序开发工具
   # 关掉 rcedit/签名：它依赖 electron-builder 的 winCodeSign 工具包，而那个压缩包
   # 带 macOS 的 dylib 符号链接 —— Windows 默认禁止创建符号链接（需要管理员或
   # 开发者模式），解压会整体失败，连安装包都出不来。
-  # 代价：exe 的版本信息/图标不被改写。图标由 scripts/patch-exe-icon.mjs 在打包后
-  # 用缓存里的 rcedit 补上（见 package.json 的 dist 脚本）。
+  # 代价：electron-builder 不再改写 exe 的版本信息/图标，改由 afterPack 钩子
+  # （scripts/after-pack.mjs）用纯 JS 的 resedit 补上。
   signAndEditExecutable: false
 nsis:
   # 向导式安装（不是一键装完）：用户能看到并修改安装路径。

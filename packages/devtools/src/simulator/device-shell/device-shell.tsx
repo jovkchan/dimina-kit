@@ -123,7 +123,7 @@ export function DeviceShell(
         immersive
         statusBarTextStyle={statusBarTextStyle}
         className={`device-shell${embedded ? ' device-shell--embedded' : ''}`}
-        aria-label="JinYiDC simulator"
+        aria-label="金翼小程序模拟器"
       >
         <div className="device-shell__screen">
           <MiniAppFrame

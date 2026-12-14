@@ -51,7 +51,7 @@ launch({
 
 | 字段 | 用途 |
 | --- | --- |
-| `appName` | 窗口标题，默认 `JinYiDC DevTools` |
+| `appName` | 窗口标题，默认 `金翼小程序开发工具` |
 | `fileTypes` | 追加模板、样式和视图脚本扩展名；这些扩展名会同时交给编辑器和编译后端 |
 | `adapter` | 替换默认 `CompilationAdapter` |
 | `preloadPath` | 覆盖 simulator preload 的绝对路径 |

@@ -5,8 +5,9 @@
  * plugin in `vite.config.ts` / `vite.config.simulator.ts`).
  *
  * `app.setName()` derives Electron's `userData` directory from this value, so
- * changing it also moves the on-disk project list, settings and compile
- * output. Keep that in mind before renaming: existing installs will look
- * empty until their data is migrated.
+ * a rename would otherwise move the on-disk project list, settings and compile
+ * output. `runDevtoolsBootstrap` pins `userData` to the path Electron derived
+ * from the package name before calling `setName`, so this constant is free to
+ * change without stranding existing installs' data.
  */
-export const DEFAULT_APP_NAME = 'JinYiDC DevTools'
+export const DEFAULT_APP_NAME = '金翼小程序开发工具'

@@ -88,6 +88,26 @@ export function setupLocale(): void {
 }
 
 /**
+ * Keep Electron's `userData` directory where it already is before the display
+ * name changes.
+ *
+ * Electron derives `userData` from the app name on the first `getPath` call, so
+ * `app.setName()` alone would move the project list, settings, auth session and
+ * compile output to a new directory and make every existing install look empty.
+ * Reading the path first (still the package-name-derived one) and pinning it
+ * with `setPath` decouples the on-disk location from the display name.
+ *
+ * Skipped when `--user-data-dir` is passed (e2e workers, portable runs): that
+ * switch already owns the location and `setPath` would override it.
+ */
+export function pinUserDataDir(): void {
+  try {
+    if (app.commandLine.hasSwitch('user-data-dir')) return
+    app.setPath('userData', app.getPath('userData'))
+  } catch { /* electron stub in tests */ }
+}
+
+/**
  * Configure Chrome DevTools Protocol remote-debugging-port.
  * Must be called before `app.whenReady()`.
  *

@@ -1,4 +1,4 @@
-import { setupCdpPort, registerDifileScheme, setupLocale, suppressInsecureCspWarnings } from './bootstrap.js'
+import { setupCdpPort, pinUserDataDir, registerDifileScheme, setupLocale, suppressInsecureCspWarnings } from './bootstrap.js'
 import { installMaxListenersWarningDiagnostic } from './max-listeners-diagnostic.js'
 
 import { app, BrowserWindow, Menu, session } from 'electron'
@@ -367,6 +367,8 @@ export interface WorkbenchAppInstance {
  * routes through) runs it before the framework awaits app.whenReady().
  */
 export function runDevtoolsBootstrap(config: WorkbenchAppConfig = {}): void {
+  // Pin userData BEFORE the rename: `setName` is what would otherwise move it.
+  pinUserDataDir()
   // Lock the visible app name BEFORE app.whenReady so the dock label, ⌘-Tab
   // card and macOS app-menu first item read the brand in dev + packaged.
   try { app.setName(config.appName ?? DEFAULT_APP_NAME) } catch { /* electron stub in tests */ }
