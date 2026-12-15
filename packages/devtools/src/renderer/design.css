@@ -69,8 +69,11 @@ html, body {
  ──────────────────────────────────────────────────────────────────────────── */
 :root {
   /* Card width the design's metrics are expressed at. Unitless so it can seed
-     both a length (the grid column floor) and a divisor (--qd-card-u). */
-  --qd-card-w-ref: 240;
+     both a length (the grid column floor) and a divisor (--qd-card-u).
+     192 = the original 240 design width × 0.8: the grid floor is this value in
+     px, so a smaller reference fits more columns and renders every card at 80%
+     of its previous size. */
+  --qd-card-w-ref: 192;
 }
 
 [data-qd-card] {
