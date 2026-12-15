@@ -1,4 +1,4 @@
-﻿import { app, BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import path from 'path'
 import { ProjectsChannel, DialogChannel } from '../../shared/ipc-channels.js'
 import {

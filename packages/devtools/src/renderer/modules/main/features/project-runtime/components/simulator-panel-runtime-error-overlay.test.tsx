@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Contract: SimulatorPanel gains a `runtimeStatus: SessionRuntimeStatusPayload
  * | null` prop (main pushes it via onSessionRuntimeStatus — see
  * use-session-runtime-status.test.tsx). When the compile machine says

@@ -5,6 +5,8 @@ import { Input } from '@/shared/components/ui/input'
 import { Switch } from '@/shared/components/ui/switch'
 import { SettingsTabBar } from '@/shared/components/settings-tab-bar'
 import {
+  checkForUpdates,
+  getAppInfo,
   getCdpStatus,
   getMcpStatus,
   getWorkbenchSettings,
@@ -13,8 +15,10 @@ import {
   setWorkbenchTheme,
 } from '@/shared/api'
 import type {
+  AppVersionInfo,
   CdpStatus,
   McpStatus,
+  UpdateCheckOutcome,
   WorkbenchSettingsValue,
   ThemeSource,
 } from '@/shared/api'
@@ -61,6 +65,70 @@ function ThemeModeSelector({ theme, onSelect }: { theme: ThemeSource, onSelect: 
   )
 }
 
+/**
+ * 版本与更新：显示当前版本，并提供「检查更新」。
+ *
+ * 检查到新版本后会静默下载并安装，然后应用自动退出，由安装程序接管。
+ * 开发运行或宿主未提供 updateChecker 时，按钮显示为不可用并说明原因。
+ */
+function AboutSection({
+  appInfo,
+  checking,
+  outcome,
+  onCheck,
+}: {
+  appInfo: AppVersionInfo | null
+  checking: boolean
+  outcome: UpdateCheckOutcome | null
+  onCheck: () => void
+}) {
+  return (
+    <section className="rounded-lg border border-border p-4 space-y-3 bg-bg">
+      <div>
+        <h2 className="text-[13px] font-medium mb-1">版本与更新</h2>
+        <p className="text-[11px] leading-relaxed text-text-secondary">
+          检查到新版本后会静默下载并安装，安装完成后应用会自动重新打开。
+        </p>
+      </div>
+
+      <div className="flex items-center justify-between">
+        <span className="text-[12px] text-text-secondary">当前版本</span>
+        <span className="text-[12px] text-text font-mono">{appInfo?.version ?? '—'}</span>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <Button
+          size="sm"
+          onClick={onCheck}
+          disabled={checking || !appInfo?.canCheckUpdates}
+        >
+          {checking ? '正在检查…' : '检查更新'}
+        </Button>
+        {appInfo && !appInfo.canCheckUpdates && (
+          <span className="text-[11px] text-text-dim">当前运行方式不支持自动更新</span>
+        )}
+      </div>
+
+      {outcome && (
+        <div
+          className={`text-[11px] leading-relaxed ${
+            outcome.status === 'failed'
+              ? 'text-[var(--color-status-error)]'
+              : outcome.status === 'installed'
+                ? 'text-status-success'
+                : 'text-text-secondary'
+          }`}
+        >
+          {outcome.status === 'up-to-date' && '已是最新版本'}
+          {outcome.status === 'installed' && `已安装 ${outcome.version}，应用即将退出并重新打开`}
+          {outcome.status === 'failed' && `更新失败：${outcome.error ?? '未知错误'}`}
+          {outcome.status === 'unavailable' && '当前运行方式不支持自动更新'}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function GeneralTab({
   autoBuildEnabled,
   onAutoBuildChange,
@@ -70,6 +138,10 @@ function GeneralTab({
   onThemeChange,
   server,
   onServerChange,
+  appInfo,
+  checkingUpdate,
+  updateOutcome,
+  onCheckUpdates,
   saved,
 }: {
   autoBuildEnabled: boolean
@@ -80,6 +152,10 @@ function GeneralTab({
   onThemeChange: (theme: ThemeSource) => void
   server: ServerSettingsValue
   onServerChange: (server: ServerSettingsValue) => void
+  appInfo: AppVersionInfo | null
+  checkingUpdate: boolean
+  updateOutcome: UpdateCheckOutcome | null
+  onCheckUpdates: () => void
   saved: boolean
 }) {
   return (
@@ -110,6 +186,13 @@ function GeneralTab({
       </section>
 
       <ServerSettingsSection value={server} onChange={onServerChange} />
+
+      <AboutSection
+        appInfo={appInfo}
+        checking={checkingUpdate}
+        outcome={updateOutcome}
+        onCheck={onCheckUpdates}
+      />
 
       {saved && (
         <div className="text-[11px] text-status-success">已保存</div>
@@ -238,6 +321,9 @@ export default function WorkbenchSettings() {
   const [saved, setSaved] = useState(false)
   const [portInput, setPortInput] = useState(String(DEFAULT_CDP_PORT))
   const [mcpPortInput, setMcpPortInput] = useState('7789')
+  const [appInfo, setAppInfo] = useState<AppVersionInfo | null>(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [updateOutcome, setUpdateOutcome] = useState<UpdateCheckOutcome | null>(null)
 
   useEffect(() => {
     const off = onWorkbenchSettingsInit((data) => {
@@ -252,8 +338,24 @@ export default function WorkbenchSettings() {
     })
     getCdpStatus().then(setCdpStatus)
     getMcpStatus().then(setMcpStatus)
+    getAppInfo().then(setAppInfo).catch(() => setAppInfo(null))
     return off
   }, [])
+
+  async function handleCheckUpdates() {
+    setCheckingUpdate(true)
+    setUpdateOutcome(null)
+    try {
+      setUpdateOutcome(await checkForUpdates())
+    } catch (err) {
+      setUpdateOutcome({
+        status: 'failed',
+        error: err instanceof Error ? err.message : String(err),
+      })
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }
 
   function flashSaved() {
     setSaved(true)
@@ -327,6 +429,10 @@ export default function WorkbenchSettings() {
             onThemeChange={handleThemeChange}
             server={settings.server}
             onServerChange={(server) => persistSettings({ ...settings, server })}
+            appInfo={appInfo}
+            checkingUpdate={checkingUpdate}
+            updateOutcome={updateOutcome}
+            onCheckUpdates={() => void handleCheckUpdates()}
             saved={saved}
           />
         )}

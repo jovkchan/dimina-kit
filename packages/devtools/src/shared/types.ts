@@ -28,6 +28,8 @@ export type { CompileConfig, CompileMode, CompileModes }
 export interface MenuContext {
   /** Branding name shown in title bar / menu labels. */
   appName: string
+  /** The app's own version (not Electron's). */
+  appVersion: string
   /** Narrow workspace set a menu legitimately drives. */
   workspace: {
     hasActiveSession: () => boolean
@@ -38,12 +40,28 @@ export interface MenuContext {
   }
   /** Open (or re-focus) the standalone workbench-settings window. */
   openSettings: () => Promise<void>
+  /**
+   * Check for an update now and, when one exists, download and install it
+   * silently. Resolves with what happened so the caller can report it.
+   * Absent when the host supplied no `updateChecker`.
+   */
+  checkForUpdates?: () => Promise<UpdateCheckOutcome>
   notify: {
     /** Broadcast compile-status transitions to the main renderer. */
     projectStatus: (payload: { status: string; message: string; hotReload?: boolean }) => void
     /** Bring the project-list window forward and refresh it (打开项目). */
     windowNavigateBack: () => void
   }
+}
+
+/** Result of a user-initiated update check. */
+export interface UpdateCheckOutcome {
+  /** `up-to-date` | `installed` | `failed` | `unavailable` */
+  status: 'up-to-date' | 'installed' | 'failed' | 'unavailable'
+  /** Version that was installed, when `status === 'installed'`. */
+  version?: string
+  /** Human-readable reason, when `status === 'failed'`. */
+  error?: string
 }
 
 /**
@@ -169,6 +187,11 @@ export interface UpdateInfo {
   releaseNotes?: string
   /** If true, the user cannot dismiss the update prompt */
   mandatory?: boolean
+  /**
+   * Optional lowercase hex SHA-256 of the installer. When present the
+   * downloaded bytes are verified before install; a mismatch aborts.
+   */
+  sha256?: string
 }
 
 export interface UpdateChecker {

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * useDevice against the @devicekit/devices contract: device selection drives
  * a portrait NativeDeviceInfo push (`setNativeDeviceInfo`),
  * and simPanelWidth tracks the framed (bezel-inclusive) size for the current
@@ -107,7 +107,7 @@ describe('useDevice: selecting an unknown device name', () => {
 })
 
 describe('useDevice: simPanelWidth follows the framed (bezel-inclusive) size', () => {
-  it('recomputes simPanelWidth from frameOuterSize on device change', () => {
+  it('recomputes simPanelWidth from the PORTRAIT frameOuterSize on device change', () => {
     const { result } = renderHook(() => useDevice({ initialDevice: DEFAULT_DEVICE }))
     const pixel8Profile = findDevice(DEVICE_NAMES.Pixel_8)!
 
@@ -115,9 +115,26 @@ describe('useDevice: simPanelWidth follows the framed (bezel-inclusive) size', (
       result.current.handleDeviceChange(DEVICE_NAMES.Pixel_8)
     })
 
-    expect(result.current.simPanelWidth).toBe(computeSimPanelWidth(frameOuterSize(pixel8Profile, 'landscape').width))
+    expect(result.current.simPanelWidth).toBe(computeSimPanelWidth(frameOuterSize(pixel8Profile, 'portrait').width))
   })
 
+  it('keeps the column width unchanged when only the orientation flips', () => {
+    const { result } = renderHook(() => useDevice({ initialDevice: DEFAULT_DEVICE }))
+    const before = result.current.simPanelWidth
+
+    act(() => {
+      result.current.handleOrientationChange('landscape')
+    })
+    expect(
+      result.current.simPanelWidth,
+      'rotating must re-layout the phone inside a fixed column, not widen it',
+    ).toBe(before)
+
+    act(() => {
+      result.current.handleOrientationChange('portrait')
+    })
+    expect(result.current.simPanelWidth).toBe(before)
+  })
 })
 
 /**

@@ -1,7 +1,7 @@
 {
   "name": "@dimina-kit/devtools",
-  "version": "0.6.1",
-  "description": "Dimina DevTools - modular developer tools for mini app debugging",
+  "version": "0.6.6",
+  "description": "金翼小程序开发者工具",
   "keywords": [
     "dimina",
     "mini-app",
@@ -12,17 +12,16 @@
     "inspector",
     "mcp"
   ],
-  "license": "MIT",
-  "author": "EchoTechFE",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/EchoTechFE/dimina-kit.git",
+    "url": "git+https://github.com/Jovkchan/dimina-kit.git",
     "directory": "packages/devtools"
   },
   "bugs": {
-    "url": "https://github.com/EchoTechFE/dimina-kit/issues"
+    "url": "https://github.com/Jovkchan/dimina-kit/issues"
   },
-  "homepage": "https://github.com/EchoTechFE/dimina-kit/tree/main/packages/devtools#readme",
+  "homepage": "https://github.com/Jovkchan/dimina-kit/tree/main/packages/devtools#readme",
+  "author": "Jovkchan",
   "files": [
     "dist",
     "!dist/**/*.js.map",
@@ -93,7 +92,7 @@
     "build:simulator": "vite build --config vite.config.simulator.ts",
     "build:workbench": "node build-workbench.mjs",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder",
+    "dist": "electron-builder && node scripts/write-version-manifest.mjs",
     "prepack": "pnpm run build",
     "build:main": "tsc -p tsconfig.main.json && esbuild src/main/index.ts --bundle --platform=node --format=esm --target=node24 --external:electron --packages=external --outfile=dist/main/index.bundle.js",
     "build:preload": "tsc -p tsconfig.preload.json && esbuild src/preload/windows/simulator.ts --bundle --platform=node --format=cjs --sourcemap --external:electron --outfile=dist/preload/windows/simulator.js && esbuild src/preload/windows/simulator.ts --bundle --platform=node --format=cjs --sourcemap --external:electron --outfile=dist/preload/windows/simulator.cjs && esbuild src/preload/windows/main.ts --bundle --platform=node --format=cjs --sourcemap --external:electron --outfile=dist/preload/windows/main.cjs && esbuild src/preload/windows/host-toolbar-runtime.ts --bundle --platform=node --format=cjs --sourcemap --external:electron --outfile=dist/preload/windows/host-toolbar-runtime.cjs && esbuild src/preload/windows/host-sidebar-runtime.ts --bundle --platform=node --format=cjs --sourcemap --external:electron --outfile=dist/preload/windows/host-sidebar-runtime.cjs && esbuild src/preload/windows/host-dialog-runtime.ts --bundle --platform=node --format=cjs --sourcemap --external:electron --outfile=dist/preload/windows/host-dialog-runtime.cjs",

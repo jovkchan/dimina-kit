@@ -153,10 +153,13 @@ export function useProjectRuntimeController(
 
   // Sync simulator panel width when device changes — separate from the
   // openProject effect so device switches don't re-open the project.
+  // Always the PORTRAIT outer width: rotating re-lays out the phone inside a
+  // fixed column instead of widening the column (which would let auto-fit zoom
+  // scale the device up on rotation).
   useEffect(() => {
     if (sessionHook.compileStatus.status === 'ready') {
       deviceHook.setSimPanelWidth(
-        computeSimPanelWidth(frameOuterSize(deviceHook.device, deviceHook.orientation).width),
+        computeSimPanelWidth(frameOuterSize(deviceHook.device, 'portrait').width),
       )
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

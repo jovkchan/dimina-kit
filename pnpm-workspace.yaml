@@ -44,3 +44,6 @@ overrides:
   autoprefixer>browserslist: 4.28.7
   autoprefixer>caniuse-lite: 1.0.30001806
   browserslist@4.28.7>caniuse-lite: 1.0.30001806
+
+patchedDependencies:
+  app-builder-lib@26.8.1: patches/app-builder-lib@26.8.1.patch

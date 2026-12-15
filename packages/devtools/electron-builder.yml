@@ -1,5 +1,12 @@
 appId: com.dimina.devtools
-productName: 金翼小程序开发工具
+# productName 决定三件事：安装目录名、exe 文件名、快捷方式名。
+# 必须是 ASCII（`^[-_+0-9a-zA-Z .]+$`）：electron-builder 的
+# getWindowsInstallationDirName 在 productName 含中文时回退到 sanitized
+# package name（`@dimina-kitdevtools`），装出来是
+# `%LOCALAPPDATA%\Programs\JinYiDC DevTools\@dimina-kitdevtools`。
+# 用 jymps 后路径固定为 `%LOCALAPPDATA%\Programs\jymps\jymps.exe`。
+# 界面上的中文名由 shared/brand.ts 的 DEFAULT_APP_NAME 提供，不依赖这里。
+productName: jymps
 # Skip electron-builder's implicit `npm rebuild` pass: the only native
 # addons in the runtime tree (esbuild, @oxc-parser bindings) ship prebuilt
 # per-platform and never need a rebuild. A preflight guard in the release
@@ -55,12 +62,12 @@ mac:
   target: dmg
   category: public.app-category.developer-tools
 win:
-  # nsis 产出安装程序（`金翼小程序开发工具 Setup <version>.exe`）；同时仍会生成
-  # win-unpacked 目录，CI 的 `Compress-Archive -Path win-unpacked` 不受影响。
+  # nsis 产出安装程序；同时仍会生成 win-unpacked 目录，CI 的
+  # `Compress-Archive -Path win-unpacked` 不受影响。
   target: nsis
-  # exe 文件名（`金翼小程序开发工具.exe`）。不设时用 package.json 的 `name`
-  # （`@dimina-kit/devtools` → `@dimina-kitdevtools`，很难看）。
-  executableName: 金翼小程序开发工具
+  # exe 文件名。productName 已是 ASCII（jymps），这里显式写出来，
+  # 避免以后改 productName 时 exe 名跟着变。
+  executableName: jymps
   # 关掉 rcedit/签名：它依赖 electron-builder 的 winCodeSign 工具包，而那个压缩包
   # 带 macOS 的 dylib 符号链接 —— Windows 默认禁止创建符号链接（需要管理员或
   # 开发者模式），解压会整体失败，连安装包都出不来。
@@ -68,9 +75,19 @@ win:
   # （scripts/after-pack.mjs）用纯 JS 的 resedit 补上。
   signAndEditExecutable: false
 nsis:
+  # 安装包文件名固定为 `jymps_win_64x_<version>.exe`。
+  # 升级清单（version.json）里的 downloadUrl 直接指向这个文件名，MinIO 桶里
+  # 也按这个名字存放 —— 名字一旦变化，已发布客户端的升级链接就会 404。
+  artifactName: jymps_win_64x_${version}.${ext}
+  # 自定义 NSIS 钩子：清理旧版本遗留的安装目录（见 build/installer.nsh）。
+  include: build/installer.nsh
+  # 快捷方式名（桌面 / 开始菜单）。productName 是 jymps，但用户看到的名字
+  # 应该是中文，所以这里单独指定。
+  shortcutName: 金翼小程序开发工具
+  # 开始菜单文件夹名。不设时取 productName（jymps），这里显式写成中文，
+  # 与快捷方式名保持一致；它只影响开始菜单的显示，不参与任何磁盘路径。
+  menuCategory: 金翼小程序开发工具
   # 向导式安装（不是一键装完）：用户能看到并修改安装路径。
-  # 安装目录名取 productName —— `oneClick: true` 时取的是 sanitized package name，
-  # 会装到 `%LOCALAPPDATA%\Programs\@dimina-kitdevtools`（很难看）。
   oneClick: false
   allowToChangeInstallationDirectory: true
   # 默认装到当前用户目录，不需要管理员权限。

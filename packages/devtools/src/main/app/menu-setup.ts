@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron'
-import type { MenuContext, WorkbenchAppConfig } from '../../shared/types.js'
+import type { MenuContext, UpdateCheckOutcome, WorkbenchAppConfig } from '../../shared/types.js'
 import type { WorkspaceService } from '../services/workspace/workspace-service.js'
 import type { RendererNotifier } from '../services/notifications/renderer-notifier.js'
 import { installAppMenu } from '../menu/index.js'
@@ -7,8 +7,10 @@ import { installAppMenu } from '../menu/index.js'
 /** Narrow view of the context fields the menu surface closes over. */
 export interface MenuHostContext {
   appName: string
+  appVersion: string
   workspace: WorkspaceService
   openSettings: () => Promise<void>
+  checkForUpdates?: () => Promise<UpdateCheckOutcome>
   notify: RendererNotifier
 }
 
@@ -30,6 +32,7 @@ function toMenuContext(
 ): MenuContext {
   return {
     get appName() { return activeContext().appName },
+    get appVersion() { return activeContext().appVersion },
     workspace: {
       hasActiveSession: () => activeContext().workspace.hasActiveSession(),
       getProjectPath: () => activeContext().workspace.getProjectPath(),
@@ -38,6 +41,7 @@ function toMenuContext(
       getSession: () => activeContext().workspace.getSession(),
     },
     openSettings: () => activeContext().openSettings(),
+    get checkForUpdates() { return activeContext().checkForUpdates },
     notify: {
       projectStatus: (payload) => activeContext().notify.projectStatus(payload),
       // A project opens in its own window, so "back to the project list" is

@@ -1,4 +1,5 @@
 import type { BrowserWindow } from 'electron'
+import { getAppVersion } from '../utils/app-version.js'
 import {
   createRuntimeEvents,
   type RuntimeContext,
@@ -105,6 +106,9 @@ export interface WorkbenchContext extends RuntimeContext {
 
   /** Branding name shown in title bar and getBranding IPC */
   appName: string
+
+  /** The app's own version (not Electron's), shown in the About dialog. */
+  appVersion: string
 
   /** Host-injected provider for branding info (overrides default appName) */
   brandingProvider?: () => Promise<{ appName: string }> | { appName: string }
@@ -398,6 +402,12 @@ export function createWorkbenchContext(opts: CreateContextOptions): WorkbenchCon
     apiNamespaces: opts.apiNamespaces ?? [],
     fileTypes: opts.fileTypes ?? {},
     appName: opts.appName ?? DEFAULT_APP_NAME,
+    // The package's own version, not `app.getVersion()`: a dev run reports
+    // Electron's version there (e.g. 43.2.0) because there is no packaged app
+    // metadata to read.
+    get appVersion() {
+      return getAppVersion()
+    },
     brandingProvider: opts.brandingProvider,
   } as WorkbenchContext
 

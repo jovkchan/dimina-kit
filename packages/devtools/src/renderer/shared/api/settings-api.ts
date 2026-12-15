@@ -68,6 +68,19 @@ export interface McpStatus {
   error: string | null
 }
 
+/** App version + whether this build can self-update. */
+export interface AppVersionInfo {
+  version: string
+  canCheckUpdates: boolean
+}
+
+/** Result of a user-initiated update check. */
+export interface UpdateCheckOutcome {
+  status: 'up-to-date' | 'installed' | 'failed' | 'unavailable'
+  version?: string
+  error?: string
+}
+
 export interface ProjectSettingsPatch {
   uploadWithSourceMap?: boolean
 }
@@ -191,6 +204,19 @@ export function getCdpStatus(): Promise<CdpStatus> {
 /** Read the current MCP server runtime status. */
 export function getMcpStatus(): Promise<McpStatus> {
   return invokeStrict<McpStatus>(WorkbenchSettingsChannel.GetMcpStatus)
+}
+
+/** Read the app version and whether this build can self-update. */
+export function getAppInfo(): Promise<AppVersionInfo> {
+  return invokeStrict<AppVersionInfo>(WorkbenchSettingsChannel.GetAppInfo)
+}
+
+/**
+ * Check for an update now. When one exists it is downloaded and installed
+ * silently, then the app quits so the installer can replace it.
+ */
+export function checkForUpdates(): Promise<UpdateCheckOutcome> {
+  return invokeStrict<UpdateCheckOutcome>(WorkbenchSettingsChannel.CheckForUpdates)
 }
 
 /** Subscribe to init broadcasts for the workbench-settings window. */

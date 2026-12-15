@@ -83,7 +83,7 @@ export function useDevice(props: UseDeviceProps): DeviceHookResult {
   const [orientation, setOrientation] = useState<Orientation>(initialOrientation)
   const [zoom, setZoom] = useState<ZoomSetting>(85)
   const [simPanelWidth, setSimPanelWidth] = useState(() =>
-    computeSimPanelWidth(frameOuterSize(initialDevice, initialOrientation).width),
+    computeSimPanelWidth(frameOuterSize(initialDevice, 'portrait').width),
   )
   const simPanelWidthRef = useRef(simPanelWidth)
   const deviceRef = useRef(device)
@@ -145,7 +145,7 @@ export function useDevice(props: UseDeviceProps): DeviceHookResult {
       // React layout state is the single width authority: the panel re-renders
       // at the new width, and the simulator/DevTools view anchors re-measure
       // and publish the precise rects to main (no width IPC side-channel).
-      setSimPanelWidth(computeSimPanelWidth(frameOuterSize(d, orientationRef.current).width))
+      setSimPanelWidth(computeSimPanelWidth(frameOuterSize(d, 'portrait').width))
     },
     [pushDeviceInfo],
   )
@@ -171,7 +171,7 @@ export function useDevice(props: UseDeviceProps): DeviceHookResult {
       if (s.orientation !== orientationRef.current) {
         setOrientation(s.orientation)
         pushDeviceInfo(deviceRef.current, s.orientation)
-        setSimPanelWidth(computeSimPanelWidth(frameOuterSize(deviceRef.current, s.orientation).width))
+        setSimPanelWidth(computeSimPanelWidth(frameOuterSize(deviceRef.current, 'portrait').width))
       }
       if (s.zoom !== zoomRef.current) setZoom(s.zoom)
     })
@@ -187,7 +187,7 @@ export function useDevice(props: UseDeviceProps): DeviceHookResult {
     (o: Orientation) => {
       setOrientation(o)
       pushDeviceInfo(deviceRef.current, o)
-      setSimPanelWidth(computeSimPanelWidth(frameOuterSize(deviceRef.current, o).width))
+      setSimPanelWidth(computeSimPanelWidth(frameOuterSize(deviceRef.current, 'portrait').width))
     },
     [pushDeviceInfo],
   )

@@ -15,6 +15,8 @@ import { DEFAULT_CDP_PORT } from '../../shared/constants.js'
 import { getMcpStatus } from '../services/mcp/status.js'
 import { applyMcpRuntimeSettings } from '../services/mcp/runtime.js'
 import { createMpsAppCreator } from '../services/mps/index.js'
+import { getActiveUpdateManager } from '../services/update/index.js'
+import { getAppVersion } from '../utils/app-version.js'
 import {
   SettingsProjectSettingsChangedSchema,
   SettingsSetVisibleSchema,
@@ -84,6 +86,19 @@ export function registerSettingsIpc(input: IpcInput<SettingsIpcCtx>): Disposable
         activePort: runtime.port,
         error: runtime.error,
       }
+    })
+    .handleRouted(WorkbenchSettingsChannel.GetAppInfo, () => ({
+      version: getAppVersion(),
+      // A dev run or an embedded host without a checker cannot self-update;
+      // the settings UI hides the button rather than offering a dead action.
+      canCheckUpdates: getActiveUpdateManager() !== null,
+    }))
+    .handleRouted(WorkbenchSettingsChannel.CheckForUpdates, async () => {
+      const manager = getActiveUpdateManager()
+      if (!manager) {
+        return { status: 'unavailable' as const }
+      }
+      return manager.checkAndInstallSilently()
     })
     .handleRouted(SettingsChannel.SetVisible, async (ctx, _e, ...args: unknown[]) => {
       const [visible] = validate(SettingsChannel.SetVisible, SettingsSetVisibleSchema, args)

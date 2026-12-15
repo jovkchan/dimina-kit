@@ -79,7 +79,7 @@ export function UpdateDialog() {
       if (result.success) {
         setStage('ready')
       } else {
-        setError(result.error || 'Download failed')
+        setError(result.error || '下载失败')
         setFailedAction('download')
         setStage('error')
       }
@@ -94,7 +94,7 @@ export function UpdateDialog() {
     try {
       const result = await invokeStrict<{ success: boolean; error?: string }>(UpdateChannel.Install)
       if (!result.success) {
-        setError(result.error || 'Install failed')
+        setError(result.error || '安装失败')
         setFailedAction('install')
         setStage('error')
       }
@@ -131,13 +131,13 @@ export function UpdateDialog() {
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {stage === 'ready' ? 'Ready to Install' : 'Update Available'}
+            {stage === 'ready' ? '可以安装' : '发现新版本'}
           </DialogTitle>
           <DialogDescription>
-            {stage === 'prompt' && `New version ${info.version} is available.`}
-            {stage === 'downloading' && `Downloading... ${progress}%`}
-            {stage === 'ready' && 'Download complete. Click install to restart and apply the update.'}
-            {stage === 'error' && `${failedAction === 'install' ? 'Install' : 'Download'} failed: ${error}`}
+            {stage === 'prompt' && `新版本 ${info.version} 可用。`}
+            {stage === 'downloading' && `正在下载… ${progress}%`}
+            {stage === 'ready' && '下载完成。点击安装后应用会重启并应用更新。'}
+            {stage === 'error' && `${failedAction === 'install' ? '安装' : '下载'}失败：${error}`}
           </DialogDescription>
         </DialogHeader>
 
@@ -161,21 +161,21 @@ export function UpdateDialog() {
             <>
               {!info.mandatory && (
                 <Button variant="outline" onClick={handleClose}>
-                  Later
+                  稍后
                 </Button>
               )}
-              <Button onClick={handleDownload}>Download</Button>
+              <Button onClick={handleDownload}>下载</Button>
             </>
           )}
           {stage === 'ready' && (
-            <Button onClick={handleInstall}>Install & Restart</Button>
+            <Button onClick={handleInstall}>安装并重启</Button>
           )}
           {stage === 'error' && (
             <>
               <Button variant="outline" onClick={handleClose}>
-                Close
+                关闭
               </Button>
-              <Button onClick={failedAction === 'install' ? handleInstall : handleDownload}>Retry</Button>
+              <Button onClick={failedAction === 'install' ? handleInstall : handleDownload}>重试</Button>
             </>
           )}
         </DialogFooter>

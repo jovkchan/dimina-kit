@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Guards that SimulatorPanel distinguishes first-compile from recompile.
  *
  * On first compile (never yet reached `ready`), a `compiling` status must

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Guards that SimulatorPanel collapses its native WebContentsView when its
  * kept-alive DOM tab deactivates.
  *

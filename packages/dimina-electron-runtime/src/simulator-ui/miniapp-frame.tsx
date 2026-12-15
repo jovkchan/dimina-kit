@@ -54,7 +54,20 @@ import {
 } from './miniapp-routing.js'
 import './miniapp-frame.css'
 
-const NAV_BAR_HEIGHT = 44
+/**
+ * Nav-bar content height per platform.
+ *
+ * The capsule is vertically centered inside this band (see
+ * `getMenuCapsuleTopOffset`), so the band must be at least as tall as the
+ * capsule plus its centering margin. Android's native container uses 64dp and
+ * the capsule is centered in it; a single 44px band for both platforms pushed
+ * the Android capsule 4px past the bar's bottom edge, where the page below
+ * clipped it.
+ */
+const NAV_BAR_HEIGHT: Record<NavBarPlatform, number> = {
+  ios: 44,
+  android: 64,
+}
 
 /** What the capsule's "more" button hands the host when there is nothing built in to do. */
 export interface CapsuleMoreContext {
@@ -386,7 +399,7 @@ export function MiniAppFrame({
         stackDepth={shell.stack.length}
         platform={platform}
         statusBarHeight={statusBarHeight}
-        navBarHeight={NAV_BAR_HEIGHT}
+        navBarHeight={NAV_BAR_HEIGHT[platform]}
         onBack={handleBack}
         onHome={handleHome}
         onMore={handleMore}

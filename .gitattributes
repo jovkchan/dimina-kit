@@ -1,0 +1,40 @@
+# Normalize line endings on commit so a Windows checkout cannot introduce
+# CRLF-only diffs, and — more importantly here — so no tool can silently
+# re-add a UTF-8 BOM to a JSON file.
+#
+# A BOM in package.json makes `pnpm` fail with "Invalid package.json", which
+# is a confusing error for something invisible in the editor. `working-tree-encoding`
+# is deliberately NOT used: it rewrites files on checkout and would fight the
+# editor. Instead the JSON rules below only pin the line ending, and the
+# pre-commit guard (scripts/check-no-bom.mjs) rejects a BOM outright.
+
+* text=auto eol=lf
+
+# JSON must stay BOM-free: Node's JSON.parse rejects a leading U+FEFF.
+*.json text eol=lf
+*.jsonc text eol=lf
+
+# Windows scripts keep CRLF so cmd.exe and PowerShell parse them correctly.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets: never touch their bytes.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.exe binary
+*.dll binary
+*.node binary
+*.zip binary
+*.7z binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+
+# Lockfiles are generated; keep them out of diff review noise.
+pnpm-lock.yaml -diff linguist-generated

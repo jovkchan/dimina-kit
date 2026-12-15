@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Guards SimulatorPanel's auto-fit zoom: when 'auto' is selected, the zoom
  * percent published to the placement publisher is derived from the
  * device-region box measured by the EXISTING placement anchor (no new

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * MCP project lifecycle tools — the compile loop exposed to MCP clients.
  *
  * Contracts pinned here:

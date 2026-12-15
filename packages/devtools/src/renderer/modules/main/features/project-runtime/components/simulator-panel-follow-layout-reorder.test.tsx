@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Contract spec: the simulator native WebContentsView re-tracks its DOM slot when
  * a dock layout mutation (e.g. flipping the simulator from the left dock to the
  * right via the "模拟器位置" toolbar) only HORIZONTALLY TRANSLATES the slot without

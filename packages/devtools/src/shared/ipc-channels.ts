@@ -193,6 +193,10 @@ export const WorkbenchSettingsChannel = {
   GetCdpStatus: 'workbenchSettings:getCdpStatus',
   GetMcpStatus: 'workbenchSettings:getMcpStatus',
   Init: 'workbenchSettings:init',
+  /** Current app version + whether an update checker is wired up. */
+  GetAppInfo: 'workbenchSettings:getAppInfo',
+  /** Check for an update now; downloads and installs silently when found. */
+  CheckForUpdates: 'workbenchSettings:checkForUpdates',
   // Main → renderer push: the active color scheme flipped (OS change or in-app
   // SetTheme). Payload is `isDark: boolean`. The app's CSS reacts to
   // `prefers-color-scheme` automatically; this exists for the few JS consumers

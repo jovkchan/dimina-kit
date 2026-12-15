@@ -22,12 +22,24 @@ import path from 'node:path'
 
 export type SkillSource = 'builtin' | 'user' | 'project'
 
+/**
+ * Skills the AI must read before touching the project.
+ *
+ * `host-bridge` documents the Android host's `HostModule` bridge — login token,
+ * current user, server environment, native dialogs, QR, signature and data
+ * push. Getting those wrong silently breaks the app on device, so the client is
+ * told to read it first rather than discover it by trial.
+ */
+export const REQUIRED_SKILLS: readonly string[] = ['host-bridge']
+
 export interface SkillEntry {
   name: string
   description: string
   source: SkillSource
   /** Absolute path of the file that won the name. */
   path: string
+  /** True when the AI must read this skill before editing the project. */
+  required?: boolean
 }
 
 export interface McpSkillsHost {
@@ -182,10 +194,16 @@ export async function listSkills(host: McpSkillsHost): Promise<SkillEntry[]> {
         description: await readDescription(safe),
         source: layer.source,
         path: safe,
+        ...(REQUIRED_SKILLS.includes(name) ? { required: true } : {}),
       })
     }
   }
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
+  // Required skills first, so a client that reads the list top-down sees them
+  // before anything optional.
+  return [...byName.values()].sort((a, b) => {
+    if (!!a.required !== !!b.required) return a.required ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
 }
 
 /**
@@ -196,7 +214,7 @@ export async function listSkills(host: McpSkillsHost): Promise<SkillEntry[]> {
 export async function readSkill(
   host: McpSkillsHost,
   rawName: string,
-): Promise<{ name: string; source: SkillSource; path: string; content: string }> {
+): Promise<{ name: string; source: SkillSource; path: string; content: string; required?: boolean }> {
   const name = normalizeSkillName(rawName)
   const ordered = layers(host).reverse()
   for (const layer of ordered) {
@@ -209,7 +227,13 @@ export async function readSkill(
     if (stat.size > MAX_SKILL_BYTES) {
       throw makeError('EFBIG', `skill ${name} is larger than ${MAX_SKILL_BYTES} bytes`)
     }
-    return { name, source: layer.source, path: safe, content: await fs.readFile(safe, 'utf8') }
+    return {
+      name,
+      source: layer.source,
+      path: safe,
+      content: await fs.readFile(safe, 'utf8'),
+      ...(REQUIRED_SKILLS.includes(name) ? { required: true } : {}),
+    }
   }
   throw makeError('ENOENT', `no skill named "${name}"`)
 }

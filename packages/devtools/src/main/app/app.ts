@@ -1,10 +1,10 @@
 import { setupCdpPort, pinUserDataDir, registerDifileScheme, setupLocale, suppressInsecureCspWarnings } from './bootstrap.js'
 import { installMaxListenersWarningDiagnostic } from './max-listeners-diagnostic.js'
 
-import { app, BrowserWindow, Menu, session } from 'electron'
+import { app, BrowserWindow, dialog, Menu, session } from 'electron'
 import { DEFAULT_APP_NAME } from '../../shared/brand.js'
 import { AuthChannel } from '../../shared/ipc-channels.js'
-import type { WorkbenchAppConfig } from '../../shared/types.js'
+import type { UpdateInfo, WorkbenchAppConfig } from '../../shared/types.js'
 import { createAuthService, type AuthService, type AuthSession } from '../services/auth/index.js'
 import { createLoginWindow } from '../windows/login-window/index.js'
 import type {
@@ -48,7 +48,7 @@ import { applyTheme } from '../services/settings/index.js'
 import type { AutomationServer } from '../services/automation/index.js'
 import { SHARED_MINIAPP_PARTITION } from '../services/views/miniapp-partition.js'
 import { setupSimulatorTempFiles } from '../services/simulator-temp-files/index.js'
-import { UpdateManager } from '../services/update/index.js'
+import { UpdateManager, setActiveUpdateManager } from '../services/update/index.js'
 import { toDisposable, DisposableRegistry, type Disposable } from '@dimina-kit/electron-deck/main'
 import { IpcRegistry } from '../utils/ipc-registry.js'
 import { createLauncherWindow, type ProjectRef, type ProjectWindow } from './project-window.js'
@@ -219,6 +219,41 @@ function openServerSettingsWindow(
   win.once('closed', () => {
     void registry.dispose()
     if (serverSettingsWindow === win) serverSettingsWindow = null
+  })
+}
+
+/**
+ * Prompt for an update before the login gate.
+ *
+ * A native dialog, not the project-list panel: at this point no project window
+ * exists, so there is nothing to render a panel into. Declining is allowed
+ * unless the manifest marks the update mandatory.
+ */
+async function promptUpdateBeforeLogin(
+  info: UpdateInfo,
+  manager: UpdateManager,
+): Promise<void> {
+  const buttons = info.mandatory ? ['立即更新'] : ['立即更新', '稍后']
+  const { response } = await dialog.showMessageBox({
+    type: 'info',
+    title: '发现新版本',
+    message: `新版本 ${info.version} 可用`,
+    detail: info.releaseNotes?.trim() || '建议更新到最新版本。',
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+    noLink: true,
+  })
+  if (response !== 0) return
+
+  const outcome = await manager.checkAndInstallSilently()
+  if (outcome.status === 'installed') return
+  await dialog.showMessageBox({
+    type: 'error',
+    title: '更新失败',
+    message: outcome.error ?? '无法完成更新，请稍后重试',
+    buttons: ['确定'],
+    noLink: true,
   })
 }
 
@@ -453,6 +488,36 @@ export async function createDevtoolsRuntime(
     ? createAuthService({ baseUrl: config.authBaseUrl })
     : null
   const serverBridge = auth ? createServerBridge(auth) : undefined
+
+  // ── 更新检查（登录之前）──────────────────────────────────────────────
+  // Started BEFORE the login gate on purpose: the update manifest is public,
+  // so a user stuck on an old build must be able to upgrade without first
+  // logging in — otherwise a login bug in that old build would strand them
+  // forever. The prompt is a native dialog rather than the project-list panel
+  // because no project window exists yet at this point.
+  //
+  // `instance` / `context` do not exist yet, so the manager is held locally
+  // and attached to the instance once the launcher window is built.
+  let earlyUpdateManager: UpdateManager | null = null
+  if (config.updateChecker) {
+    earlyUpdateManager = new UpdateManager({
+      checker: config.updateChecker,
+      showUpdatePanel: (info) => {
+        void promptUpdateBeforeLogin(info, earlyUpdateManager!)
+      },
+      notifyDownloadProgress: () => {},
+      hideUpdatePanel: () => {},
+      checkInterval: config.updateOptions?.checkInterval,
+      initialDelay: config.updateOptions?.initialDelay,
+      getCurrentVersion: config.updateOptions?.getCurrentVersion,
+    })
+    setActiveUpdateManager(earlyUpdateManager)
+    appRegistry.add(() => {
+      setActiveUpdateManager(null)
+      return earlyUpdateManager!.dispose()
+    })
+  }
+
   if (auth) {
     // 上次的会话还在（且服务端仍认）就直接跳过登录窗口。
     await auth.restore()
@@ -620,6 +685,9 @@ export async function createDevtoolsRuntime(
     context,
     auth,
     ipc: hostIpc,
+    // The manager started before the login gate; hand it to the instance so
+    // the rest of the app (settings window, menu) can reach it.
+    ...(earlyUpdateManager ? { updateManager: earlyUpdateManager } : {}),
     // `awaitReady: false`: `ready` only resolves once `config.onSetup` itself
     // settles (`markReady(setup)` below), so a host that calls
     // `instance.openProjectWindow` FROM WITHIN its own `onSetup` would
@@ -712,20 +780,6 @@ export async function createDevtoolsRuntime(
   const setup = (async () => { await config.onSetup?.(instance) })()
   markReady(setup)
   await setup
-
-  if (config.updateChecker) {
-    instance.updateManager = new UpdateManager({
-      checker: config.updateChecker,
-      showUpdatePanel: (info) => projectList.showUpdate(info),
-      notifyDownloadProgress: (percent) => context.views.notifyUpdateDownloadProgress(percent),
-      hideUpdatePanel: () => context.views.hideUpdateDialog(),
-      senderPolicy: context.senderPolicy,
-      checkInterval: config.updateOptions?.checkInterval,
-      initialDelay: config.updateOptions?.initialDelay,
-      getCurrentVersion: config.updateOptions?.getCurrentVersion,
-    })
-    appRegistry.add(() => instance.updateManager!.dispose())
-  }
 
   const automation = await setupAutomation(instance, activeProjectContext, router)
   if (automation) appRegistry.add(automation)

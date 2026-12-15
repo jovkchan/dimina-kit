@@ -43,7 +43,7 @@ describe('UpdateDialog: closing tells main to hide the overlay panel', () => {
     render(<UpdateDialog />)
     act(() => { listeners.get(UpdateChannel.Available)!(UPDATE_INFO) })
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Later' }))
+    fireEvent.click(await screen.findByRole('button', { name: '稍后' }))
 
     expect(sendMock).toHaveBeenCalledWith(UpdateChannel.Close)
   })
@@ -51,7 +51,7 @@ describe('UpdateDialog: closing tells main to hide the overlay panel', () => {
   it('Escape (Radix onOpenChange) also sends UpdateChannel.Close', async () => {
     render(<UpdateDialog />)
     act(() => { listeners.get(UpdateChannel.Available)!(UPDATE_INFO) })
-    await screen.findByRole('button', { name: 'Later' })
+    await screen.findByRole('button', { name: '稍后' })
 
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape' })
 

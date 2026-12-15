@@ -22,7 +22,7 @@ function errorText(message: string) {
 export function registerSkillsTools(server: McpServer, host: McpSkillsHost): void {
   server.tool(
     'skills_list',
-    'List the Markdown skills available to this project. Each entry reports its name, one-line description and source layer (project > user > builtin). Read the relevant ones with skills_read before editing code.',
+    'REQUIRED FIRST STEP after connecting: call this, then read every entry marked `required: true` with skills_read before writing any code. `host-bridge` is mandatory — it documents the Android host bridge (login token, current user, server environment, native dialogs, QR, signature, data push). Implement bridge features ONLY as that document specifies: never invent events or fields, never deny a documented capability.',
     {},
     async () => {
       try {
@@ -35,7 +35,7 @@ export function registerSkillsTools(server: McpServer, host: McpSkillsHost): voi
 
   server.tool(
     'skills_read',
-    'Read one skill by name (the path without the .md extension, e.g. "style/rules"). The most specific layer wins: project SKILLS overrides user skills, which override the built-in defaults.',
+    'Read one skill by name (the path without the .md extension, e.g. "host-bridge" or "style/rules"). The most specific layer wins: project SKILLS overrides user skills, which override the built-in defaults. Read every skill marked required in skills_list FIRST — `host-bridge` is the authoritative contract for host bridge features and must not be contradicted or extended by guesswork.',
     {
       name: z.string().describe('Skill name: its path relative to the skills directory, without .md'),
     },

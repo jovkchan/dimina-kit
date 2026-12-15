@@ -1,4 +1,4 @@
-﻿/**
+/**
  * SimulatorPanel's device and zoom controls. The device control is a button
  * showing the current device name; the searchable list itself lives in the
  * device-picker overlay WebContentsView, because the simulator's own WCV is

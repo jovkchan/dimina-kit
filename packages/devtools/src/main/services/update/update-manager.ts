@@ -1,7 +1,76 @@
 import { app, shell } from 'electron'
-import type { UpdateChecker, UpdateInfo } from '../../../shared/types.js'
+import { spawn } from 'node:child_process'
+import type { UpdateChecker, UpdateInfo, UpdateCheckOutcome } from '../../../shared/types.js'
 import { UpdateChannel } from '../../../shared/ipc-channels-overlays.js'
 import { IpcRegistry, type SenderPolicy } from '../../utils/ipc-registry.js'
+
+/**
+ * Run the downloaded installer without showing its wizard, then relaunch the
+ * app once it finishes.
+ *
+ * NSIS installers accept `/S` for a silent install. `detached` + `unref` lets
+ * this process exit while the installer keeps running — otherwise quitting the
+ * app would kill the installer it just started.
+ *
+ * Relaunching is the tricky part: the install directory is user-chosen, so it
+ * cannot be hardcoded. `process.execPath` is the exe this process is running
+ * from, and the installer overwrites exactly that file — so launching the same
+ * path after the installer exits starts the NEW version, wherever the user
+ * installed it.
+ *
+ * A non-NSIS artifact (e.g. a plain exe) is opened through the shell instead,
+ * which is the previous behaviour and still better than failing outright.
+ */
+function launchSilentInstaller(
+  filePath: string,
+  onInstalled: () => void,
+): Promise<{ success: boolean; error?: string }> {
+  if (!filePath.toLowerCase().endsWith('.exe')) {
+    return shell.openPath(filePath).then((failure) =>
+      failure ? { success: false, error: failure } : { success: true },
+    )
+  }
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(filePath, ['/S'], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      })
+      child.once('error', (err) => resolve({ success: false, error: err.message }))
+      // 'spawn' fires once the process exists; waiting for 'exit' would block
+      // until the install finishes, which is after this app has quit.
+      child.once('spawn', () => {
+        child.unref()
+        // The installer replaces the exe this process runs from, so it cannot
+        // be relaunched until the installer has exited.
+        child.once('exit', () => onInstalled())
+        resolve({ success: true })
+      })
+    } catch (err) {
+      resolve({ success: false, error: err instanceof Error ? err.message : String(err) })
+    }
+  })
+}
+
+/**
+ * Relaunch the app from the path this process was started from.
+ *
+ * Detached + unref so the new instance outlives this one; the caller quits
+ * immediately afterwards.
+ */
+function relaunchFromCurrentPath(): void {
+  try {
+    const child = spawn(process.execPath, [], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    })
+    child.unref()
+  } catch (err) {
+    console.warn('[UpdateManager] relaunch after install failed:', err)
+  }
+}
 
 export interface UpdateManagerOptions {
   checker: UpdateChecker
@@ -140,11 +209,39 @@ export class UpdateManager {
   }
 
   /**
-   * Tear down timers + IPC handlers. Returns a Promise so callers that need
-   * a settled cleanup (e.g. workbench registry shutdown, the unit-test
-   * lifecycle suite) can await it; calling without await is also safe since
-   * the timer clears + handler removals are scheduled synchronously.
+   * Check, download and install in one call — the "检查更新" button path.
+   *
+   * Unlike the periodic check (which only shows a panel), this runs the whole
+   * chain because the user explicitly asked for it. The installer runs with
+   * `/S` (silent), and once it exits the app is relaunched from the same path
+   * so the user lands back in the NEW version without touching anything.
    */
+  async checkAndInstallSilently(): Promise<UpdateCheckOutcome> {
+    const result = await this.check()
+    if (!result.hasUpdate || !result.info) {
+      return { status: 'up-to-date' }
+    }
+    const version = result.info.version
+
+    const downloaded = await this.download()
+    if (!downloaded.success || !downloaded.filePath) {
+      return { status: 'failed', error: downloaded.error ?? 'download failed' }
+    }
+
+    const launched = await launchSilentInstaller(downloaded.filePath, () => {
+      // Runs after the installer exits: the exe on disk is now the new
+      // version, so relaunching the same path starts it.
+      relaunchFromCurrentPath()
+    })
+    if (!launched.success) {
+      return { status: 'failed', error: launched.error }
+    }
+    // Quit so the installer can replace the files this process holds open.
+    // The relaunch above is detached and survives this exit.
+    setTimeout(() => app.quit(), 800)
+    return { status: 'installed', version }
+  }
+
   dispose(): Promise<void> {
     this.disposed = true
     if (this.timer) {
@@ -174,4 +271,22 @@ export class UpdateManager {
     this.hasNotified = true
     this.showUpdatePanel(result.info)
   }
+}
+
+/**
+ * The live UpdateManager, published for the settings window.
+ *
+ * Settings IPC is registered per window and has no handle on the app
+ * bootstrap, so the one live manager is published here instead. Null when the
+ * host supplied no `updateChecker` (dev runs, embedded hosts) — the settings
+ * UI then reports that this build cannot check for updates.
+ */
+let activeUpdateManager: UpdateManager | null = null
+
+export function setActiveUpdateManager(manager: UpdateManager | null): void {
+  activeUpdateManager = manager
+}
+
+export function getActiveUpdateManager(): UpdateManager | null {
+  return activeUpdateManager
 }

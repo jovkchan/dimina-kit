@@ -43,6 +43,7 @@ beforeEach(async () => {
 
   await write(path.join(builtinDir, 'style/rules.md'), '# 内置风格\n\n使用 rpx。\n')
   await write(path.join(builtinDir, 'base.md'), '# 底座规范\n\n不要写死路径。\n')
+  await write(path.join(builtinDir, 'host-bridge.md'), '# 宿主桥接\n\n必读。\n')
   await write(path.join(userDir, 'style/rules.md'), '# 用户风格\n\n使用 px。\n')
   await write(path.join(userDir, 'notes.txt'), 'not a skill')
   await write(path.join(userDir, '.hidden/secret.md'), '# hidden')
@@ -65,6 +66,22 @@ describe('listSkills', () => {
     expect(byName.get('base')?.description).toBe('底座规范')
   })
 
+  it('marks host-bridge as required and lists it first', async () => {
+    const skills = await listSkills(host())
+    expect(skills[0]?.name).toBe('host-bridge')
+    expect(skills[0]?.required).toBe(true)
+    // Everything else stays optional.
+    expect(skills.slice(1).every((s) => !s.required)).toBe(true)
+  })
+
+  it('keeps the required flag when a project overrides the skill', async () => {
+    await write(path.join(projectRoot, 'SKILLS/host-bridge.md'), '# 项目版桥接\n')
+    const skills = await listSkills(host())
+    const bridge = skills.find((s) => s.name === 'host-bridge')
+    expect(bridge?.source).toBe('project')
+    expect(bridge?.required).toBe(true)
+  })
+
   it('ignores non-Markdown files and hidden or dependency directories', async () => {
     const names = (await listSkills(host())).map((s) => s.name)
     expect(names).not.toContain('notes')
@@ -85,7 +102,7 @@ describe('listSkills', () => {
   it('treats a missing layer directory as empty instead of failing', async () => {
     projectRoot = path.join(root, 'no-such-project')
     const skills = await listSkills(host())
-    expect(skills.map((s) => s.name).sort()).toEqual(['base', 'style/rules'])
+    expect(skills.map((s) => s.name).sort()).toEqual(['base', 'host-bridge', 'style/rules'])
   })
 })
 
