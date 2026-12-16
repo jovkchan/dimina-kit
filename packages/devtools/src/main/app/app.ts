@@ -37,6 +37,7 @@ import {
   registerDevicePickerIpc,
   registerQuickUploadIpc,
   registerViewsIpc,
+  registerDeviceDebugIpc,
 } from '../ipc/index.js'
 import { registerProjectFsIpc } from '../ipc/project-fs.js'
 import { registerAuthIpc } from '../ipc/auth.js'
@@ -116,6 +117,7 @@ function registerWorkbenchIpc(
   // 一键上传对话框：同样是原生 overlay 面板（工作台里的 DOM 弹窗会被模拟器/
   // 编辑器的 WCV 盖住）。无条件注册 —— 工具栏按钮始终在，不属于可开关模块。
   appRegistry.add(registerQuickUploadIpc(router))
+  appRegistry.add(registerDeviceDebugIpc(router))
   // Unconditional (not a toggleable BUILTIN_MODULES entry): placement/host-
   // slot IPC has no real dependency on the simulator module — `ctx.views`
   // (ViewManager) is constructed unconditionally regardless of

@@ -2,6 +2,7 @@ import { electronDeck as frameworkElectronDeck } from '@dimina-kit/electron-deck
 import type { MenuContext, WorkbenchAppConfig } from '../../shared/types.js'
 import { createDevtoolsBackend } from '../runtime/devtools-backend.js'
 import { installAppMenu } from '../menu/index.js'
+import { suppressEpipe } from './bootstrap.js'
 
 /**
  * Host-shell entry for the devtools app. Boots through the
@@ -12,6 +13,7 @@ import { installAppMenu } from '../menu/index.js'
  * passing `WorkbenchAppConfig` (incl. `onSetup`, `apiNamespaces`, `menuBuilder`, …).
  */
 export function launch(config: WorkbenchAppConfig = {}): Promise<void> {
+  suppressEpipe()
   return frameworkElectronDeck({ backend: createDevtoolsBackend(config) })
 }
 

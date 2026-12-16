@@ -1,11 +1,17 @@
 import React from 'react'
-import { ChevronDown, GitBranch, RotateCcw, Settings, Upload } from 'lucide-react'
+import { ChevronDown, GitBranch, RotateCcw, Settings, Upload, Usb } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { StatusDot } from '@/shared/components/status-dot'
 import { UserAvatar, useAuthUser } from '@/shared/components/user-avatar'
 import { useOverlayTooltip } from '@/shared/lib/use-overlay-tooltip'
 import { HEADER_H } from '@/shared/constants'
 import { prepareTooltip, setGitPanelVisible, setSettingsVisible } from '@/shared/api'
+import {
+  getDeviceDebugStatus,
+  onDeviceDebugEvent,
+  toggleDeviceDebug,
+} from '@/shared/api/device-debug-api'
+import type { DeviceDebugStatus } from '@/shared/api/device-debug-api'
 import type { LayoutModel, PanelRegistry } from '@dimina-kit/electron-deck/layout'
 import {
   LayoutVisibilityToggles,
@@ -84,6 +90,50 @@ export function ProjectToolbar({
     prepareTooltip()
   }, [])
 
+  const [deviceDebug, setDeviceDebug] = React.useState<DeviceDebugStatus | null>(null)
+  const [deviceDebugBusy, setDeviceDebugBusy] = React.useState(false)
+  const deviceDebugRunning = deviceDebug?.running === true
+
+  React.useEffect(() => {
+    let alive = true
+    getDeviceDebugStatus()
+      .then((status) => {
+        if (alive) setDeviceDebug(status)
+      })
+      .catch(() => {})
+    const off = onDeviceDebugEvent((event) => {
+      if (event.type === 'status') setDeviceDebug(event.status)
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
+
+  async function handleToggleDeviceDebug() {
+    if (deviceDebugBusy || !gitTarget.appId) return
+    setDeviceDebugBusy(true)
+    try {
+      const status = await toggleDeviceDebug({
+        dirPath: gitTarget.dirPath,
+        appId: gitTarget.appId,
+        ...(gitTarget.name ? { name: gitTarget.name } : {}),
+      })
+      setDeviceDebug(status)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setDeviceDebug({ running: false, phase: 'error', message, error: message })
+    } finally {
+      setDeviceDebugBusy(false)
+    }
+  }
+
+  const deviceDebugTooltipLabel = deviceDebugRunning
+    ? `真机调试：${deviceDebug?.message || '运行中'}（点击停止）`
+    : deviceDebug?.phase === 'error' && deviceDebug.error
+      ? `真机调试（上次失败：${deviceDebug.error}）`
+      : '真机调试'
+  const deviceDebugTooltip = useOverlayTooltip(deviceDebugTooltipLabel)
   const relaunchTooltip = useOverlayTooltip('重新编译')
   const settingsTooltip = useOverlayTooltip('设置')
   const gitTooltip = useOverlayTooltip('版本控制')
@@ -149,6 +199,26 @@ export function ProjectToolbar({
         </div>
 
         <div className="flex-1 min-w-2" />
+
+        {/* 真机调试开关：打开独立调试窗口并启动 ADB/WS 调试会话，再次点击停止。 */}
+        <Button
+          variant="toolbar"
+          size="sm"
+          className="h-7 gap-1 px-2 text-[12px]"
+          onClick={() => {
+            void handleToggleDeviceDebug()
+          }}
+          disabled={deviceDebugBusy || (!deviceDebugRunning && !gitTarget.appId)}
+          data-active={deviceDebugRunning ? 'true' : 'false'}
+          aria-label="真机调试"
+          data-testid="device-debug-toggle"
+          {...deviceDebugTooltip}
+        >
+          <Usb className="size-3.5" />
+          <span>{deviceDebugBusy ? '连接中' : deviceDebugRunning ? '停止调试' : '真机调试'}</span>
+        </Button>
+
+        <ToolbarDivider />
 
         {/* Panel visibility toggles (模拟器 / 编辑器 / 调试器). The dock
             (<DockView>) owns arrangement (drag a tab to re-dock; × to hide);

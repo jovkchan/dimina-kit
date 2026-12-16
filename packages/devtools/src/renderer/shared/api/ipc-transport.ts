@@ -21,6 +21,16 @@ function getIpc(): Window['devtools']['ipc'] {
   return ipc
 }
 
+/** True when the preload bridge is present (false in unit tests / broken preload). */
+export function hasRendererIpc(): boolean {
+  try {
+    getIpc()
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Typed wrapper for `ipcRenderer.invoke`. Swallows errors with a console warning
  * so callers can treat the result as `Promise<T | undefined>`-ish without boilerplate.

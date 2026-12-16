@@ -4,6 +4,7 @@ import { DEFAULT_CDP_PORT } from '../../shared/constants.js'
 import { loadWorkbenchSettings } from '../services/settings/index.js'
 
 let difileSchemeRegistered = false
+const epipeGuardedStreams = new WeakSet<NodeJS.WriteStream>()
 
 /**
  * Register privileged custom schemes before `app.whenReady`.
@@ -38,15 +39,17 @@ export function registerDifileScheme(): void {
  * Suppress EPIPE errors on stdout/stderr.
  * Call at the very top of your entry file, before any imports that may write.
  */
-export function suppressEpipe(): void {
-  function ignore(stream: NodeJS.WriteStream): void {
+export function suppressEpipe(
+  streams: NodeJS.WriteStream[] = [process.stdout, process.stderr],
+): void {
+  for (const stream of streams) {
+    if (epipeGuardedStreams.has(stream)) continue
+    epipeGuardedStreams.add(stream)
     stream.on('error', (err: NodeJS.ErrnoException) => {
       if (err.code === 'EPIPE') return
       throw err
     })
   }
-  ignore(process.stdout)
-  ignore(process.stderr)
 }
 
 /**

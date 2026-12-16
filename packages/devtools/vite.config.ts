@@ -50,6 +50,7 @@ export default defineConfig({
         simulatorToolbar: resolve(rendererRoot, 'entries/simulator-toolbar/index.html'),
         serverSettings: resolve(rendererRoot, 'entries/server-settings/index.html'),
         gitPanel: resolve(rendererRoot, 'entries/git-panel/index.html'),
+        deviceDebug: resolve(rendererRoot, 'entries/device-debug/index.html'),
       },
     },
   },

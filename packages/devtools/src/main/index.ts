@@ -1,7 +1,10 @@
 import { app } from 'electron'
 import { launch } from './app/launch.js'
+import { suppressEpipe } from './app/bootstrap.js'
 import { createMinioVersionChecker } from './services/update/index.js'
 import { loadWorkbenchSettings, resolveServerEndpoints } from './services/settings/index.js'
+
+suppressEpipe()
 
 // Only a packaged RELEASE-channel build self-updates:
 // - `pnpm dev` runs stay quiet (no network calls, no update dialog) — same

@@ -62,6 +62,15 @@ mac:
   target: dmg
   category: public.app-category.developer-tools
 win:
+  # 真机调试所需的底座 APK 与 adb 直接随安装包释放到安装目录 resources 下：
+  # - resources/mpsdebug/mpsdebug.apk  → resolveBaseApkPath()
+  # - resources/platform-tools/adb.exe → resolveAdbPath()
+  # 目标机器无需安装 Android SDK，点击真机调试即可自动检测设备/安装底座/运行。
+  extraResources:
+    - from: resources/mpsdebug
+      to: mpsdebug
+    - from: resources/platform-tools
+      to: platform-tools
   # nsis 产出安装程序；同时仍会生成 win-unpacked 目录，CI 的
   # `Compress-Archive -Path win-unpacked` 不受影响。
   target: nsis
