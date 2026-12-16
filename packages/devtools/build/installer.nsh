@@ -7,7 +7,25 @@
 ;      to `%LOCALAPPDATA%\Programs\JinYiDC DevTools\@dimina-kitdevtools`.
 ;      Upgrading to the ASCII `jymps` layout leaves that tree orphaned — it is
 ;      never touched again, so it would sit on disk forever.
-;   2. Nothing else: the install itself is electron-builder's own flow.
+;   2. Restore the installer wizard for upgrades launched with `/S` by older
+;      clients (before the UI-upgrade change): an upgrade must stay visible
+;      and reach the finish page so runAfterFinish can relaunch the app.
+;      Fresh silent installs (no prior InstallLocation) keep `/S` as given.
+
+!macro preInit
+  ${If} ${Silent}
+    ${If} ${RunningX64}
+      SetRegView 64
+    ${EndIf}
+    ReadRegStr $R8 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ${If} $R8 == ""
+      ReadRegStr $R8 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ${EndIf}
+    ${If} $R8 != ""
+      SetSilent normal
+    ${EndIf}
+  ${EndIf}
+!macroend
 
 !macro customInstall
   ; The legacy path is derived from the OLD productName, not from $INSTDIR,

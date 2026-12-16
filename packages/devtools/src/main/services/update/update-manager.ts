@@ -5,25 +5,23 @@ import { UpdateChannel } from '../../../shared/ipc-channels-overlays.js'
 import { IpcRegistry, type SenderPolicy } from '../../utils/ipc-registry.js'
 
 /**
- * Run the downloaded installer without showing its wizard, then relaunch the
- * app once it finishes.
+ * Launch the downloaded installer WITH its UI, then quit so it can replace the
+ * files this process holds open.
  *
- * NSIS installers accept `/S` for a silent install. `detached` + `unref` lets
- * this process exit while the installer keeps running — otherwise quitting the
- * app would kill the installer it just started.
+ * Deliberately not `/S` (silent): a silent NSIS run gives the user no feedback
+ * and no way to see why it failed — an install that aborts mid-way looks
+ * exactly like one that succeeded, and the app simply never comes back. The
+ * wizard shows the target directory, the progress and any error, which is what
+ * a user needs when an upgrade does not take.
  *
- * Relaunching is the tricky part: the install directory is user-chosen, so it
- * cannot be hardcoded. `process.execPath` is the exe this process is running
- * from, and the installer overwrites exactly that file — so launching the same
- * path after the installer exits starts the NEW version, wherever the user
- * installed it.
+ * The installer is started detached so it survives this process exiting; the
+ * app quits immediately afterwards because the installer cannot overwrite a
+ * running exe.
  *
- * A non-NSIS artifact (e.g. a plain exe) is opened through the shell instead,
- * which is the previous behaviour and still better than failing outright.
+ * A non-NSIS artifact (e.g. a plain exe) is opened through the shell instead.
  */
-function launchSilentInstaller(
+function launchInstaller(
   filePath: string,
-  onInstalled: () => void,
 ): Promise<{ success: boolean; error?: string }> {
   if (!filePath.toLowerCase().endsWith('.exe')) {
     return shell.openPath(filePath).then((failure) =>
@@ -32,44 +30,22 @@ function launchSilentInstaller(
   }
   return new Promise((resolve) => {
     try {
-      const child = spawn(filePath, ['/S'], {
+      const child = spawn(filePath, [], {
         detached: true,
         stdio: 'ignore',
-        windowsHide: true,
+        windowsHide: false,
       })
       child.once('error', (err) => resolve({ success: false, error: err.message }))
       // 'spawn' fires once the process exists; waiting for 'exit' would block
-      // until the install finishes, which is after this app has quit.
+      // until the user finishes the wizard, which is after this app has quit.
       child.once('spawn', () => {
         child.unref()
-        // The installer replaces the exe this process runs from, so it cannot
-        // be relaunched until the installer has exited.
-        child.once('exit', () => onInstalled())
         resolve({ success: true })
       })
     } catch (err) {
       resolve({ success: false, error: err instanceof Error ? err.message : String(err) })
     }
   })
-}
-
-/**
- * Relaunch the app from the path this process was started from.
- *
- * Detached + unref so the new instance outlives this one; the caller quits
- * immediately afterwards.
- */
-function relaunchFromCurrentPath(): void {
-  try {
-    const child = spawn(process.execPath, [], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    })
-    child.unref()
-  } catch (err) {
-    console.warn('[UpdateManager] relaunch after install failed:', err)
-  }
 }
 
 export interface UpdateManagerOptions {
@@ -209,12 +185,12 @@ export class UpdateManager {
   }
 
   /**
-   * Check, download and install in one call — the "检查更新" button path.
+   * Check, download and hand off to the installer — the "检查更新" button path.
    *
    * Unlike the periodic check (which only shows a panel), this runs the whole
-   * chain because the user explicitly asked for it. The installer runs with
-   * `/S` (silent), and once it exits the app is relaunched from the same path
-   * so the user lands back in the NEW version without touching anything.
+   * chain because the user explicitly asked for it. The installer runs WITH its
+   * wizard so the user can see the target directory, progress and any failure;
+   * this app then quits so the installer can replace the files it holds open.
    */
   async checkAndInstallSilently(): Promise<UpdateCheckOutcome> {
     const result = await this.check()
@@ -228,16 +204,13 @@ export class UpdateManager {
       return { status: 'failed', error: downloaded.error ?? 'download failed' }
     }
 
-    const launched = await launchSilentInstaller(downloaded.filePath, () => {
-      // Runs after the installer exits: the exe on disk is now the new
-      // version, so relaunching the same path starts it.
-      relaunchFromCurrentPath()
-    })
+    const launched = await launchInstaller(downloaded.filePath)
     if (!launched.success) {
       return { status: 'failed', error: launched.error }
     }
     // Quit so the installer can replace the files this process holds open.
-    // The relaunch above is detached and survives this exit.
+    // The installer is detached and survives this exit; it relaunches the app
+    // itself once the wizard finishes.
     setTimeout(() => app.quit(), 800)
     return { status: 'installed', version }
   }

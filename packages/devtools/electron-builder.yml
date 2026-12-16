@@ -90,6 +90,9 @@ nsis:
   # 向导式安装（不是一键装完）：用户能看到并修改安装路径。
   oneClick: false
   allowToChangeInstallationDirectory: true
+  # 安装完成后自动启动应用。只在有界面安装时生效 —— 静默安装（/S）不会触发，
+  # 这也是升级流程改成有界面安装的原因之一：用户装完就能直接看到新版本。
+  runAfterFinish: true
   # 默认装到当前用户目录，不需要管理员权限。
   perMachine: false
 publish: null
