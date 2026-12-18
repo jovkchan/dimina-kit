@@ -1,6 +1,6 @@
 {
   "name": "@dimina-kit/devtools",
-  "version": "0.6.9",
+  "version": "0.6.10",
   "description": "金翼小程序开发者工具",
   "keywords": [
     "dimina",
@@ -122,6 +122,16 @@
     "chrome-remote-interface": "^0.34.0",
     "ws": "^8.20.0",
     "zod": "^4.3.6"
+  },
+  "optionalDependencies": {
+    "@esbuild/darwin-arm64": "0.28.2",
+    "@esbuild/darwin-x64": "0.28.2",
+    "@esbuild/linux-x64": "0.28.2",
+    "@esbuild/win32-x64": "0.28.2",
+    "@oxc-parser/binding-darwin-arm64": "0.148.0",
+    "@oxc-parser/binding-darwin-x64": "0.148.0",
+    "@oxc-parser/binding-linux-x64-gnu": "0.148.0",
+    "@oxc-parser/binding-win32-x64-msvc": "0.148.0"
   },
   "devDependencies": {
     "@dimina-kit/eslint-config": "workspace:*",

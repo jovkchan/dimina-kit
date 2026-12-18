@@ -12,6 +12,7 @@ import type {
 import {
   addAbstractForward,
   addPortForward,
+  disableWebViewMultiprocess,
   forceStopBase,
   getBasePid,
   getInstalledBaseVersion,
@@ -32,7 +33,7 @@ import {
   type DevtoolsProxy,
 } from './devtools-proxy.js'
 
-export const BASE_APP_VERSION_CODE = 9
+export const BASE_APP_VERSION_CODE = 10
 export const BASE_WS_PORT = 39080
 const MAX_LOGS = 2000
 const MAX_PACKAGE_BYTES = 96 * 1024 * 1024
@@ -247,6 +248,12 @@ export function createDeviceDebugManager(options: {
       message: `已连接设备：${deviceLabel}`,
     })
     emitLog('host', 'info', `使用设备：${deviceLabel}`)
+
+    const singleProcessWebView = await disableWebViewMultiprocess(adb, deviceSerial)
+    assertCurrent()
+    if (singleProcessWebView) {
+      emitLog('host', 'info', '设备 WebView 已切换为单进程模式以兼容调试底座')
+    }
 
     setStatus({ phase: 'base', message: '检查 JYMPS 调试底座版本…' })
     const installedVersion = await getInstalledBaseVersion(adb, deviceSerial)

@@ -494,6 +494,31 @@ importers:
       vitest:
         specifier: ^4.1.4
         version: 4.1.4(@types/node@22.19.17)(@vitest/coverage-v8@4.1.4)(jsdom@26.1.0(supports-color@8.1.1))(vite@8.0.8(@types/node@22.19.17)(esbuild@0.28.2)(jiti@1.21.7)(less@4.9.1(supports-color@8.1.1))(sass@1.104.0)(yaml@2.9.0))
+    optionalDependencies:
+      '@esbuild/darwin-arm64':
+        specifier: 0.28.2
+        version: 0.28.2
+      '@esbuild/darwin-x64':
+        specifier: 0.28.2
+        version: 0.28.2
+      '@esbuild/linux-x64':
+        specifier: 0.28.2
+        version: 0.28.2
+      '@esbuild/win32-x64':
+        specifier: 0.28.2
+        version: 0.28.2
+      '@oxc-parser/binding-darwin-arm64':
+        specifier: 0.148.0
+        version: 0.148.0
+      '@oxc-parser/binding-darwin-x64':
+        specifier: 0.148.0
+        version: 0.148.0
+      '@oxc-parser/binding-linux-x64-gnu':
+        specifier: 0.148.0
+        version: 0.148.0
+      '@oxc-parser/binding-win32-x64-msvc':
+        specifier: 0.148.0
+        version: 0.148.0
 
   packages/dimina-electron-runtime:
     dependencies:

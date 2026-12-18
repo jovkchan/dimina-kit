@@ -23,8 +23,6 @@ import type {
   ThemeSource,
 } from '@/shared/api'
 import { McpTab } from './mcp-settings-tab'
-import { ServerSettingsSection } from './server-settings-section'
-import type { ServerSettingsValue } from '@/shared/api'
 
 const TABS = [
   { id: 'general', label: '通用' },
@@ -136,8 +134,6 @@ function GeneralTab({
   onAutoReloadChange,
   theme,
   onThemeChange,
-  server,
-  onServerChange,
   appInfo,
   checkingUpdate,
   updateOutcome,
@@ -150,8 +146,6 @@ function GeneralTab({
   onAutoReloadChange: (autoReload: boolean) => void
   theme: ThemeSource
   onThemeChange: (theme: ThemeSource) => void
-  server: ServerSettingsValue
-  onServerChange: (server: ServerSettingsValue) => void
   appInfo: AppVersionInfo | null
   checkingUpdate: boolean
   updateOutcome: UpdateCheckOutcome | null
@@ -184,8 +178,6 @@ function GeneralTab({
           <ThemeModeSelector theme={theme} onSelect={onThemeChange} />
         </div>
       </section>
-
-      <ServerSettingsSection value={server} onChange={onServerChange} />
 
       <AboutSection
         appInfo={appInfo}
@@ -427,8 +419,6 @@ export default function WorkbenchSettings() {
             onAutoReloadChange={(autoReload) => persistSettings({ ...settings, preview: { ...settings.preview, autoReload } })}
             theme={settings.theme}
             onThemeChange={handleThemeChange}
-            server={settings.server}
-            onServerChange={(server) => persistSettings({ ...settings, server })}
             appInfo={appInfo}
             checkingUpdate={checkingUpdate}
             updateOutcome={updateOutcome}

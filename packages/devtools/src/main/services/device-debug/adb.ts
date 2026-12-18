@@ -116,11 +116,66 @@ export async function getInstalledBaseVersion(adbPath: string, serial: string): 
   return match ? Number(match[1]) : null
 }
 
+// Old system WebViews on some Android 12 devices stop spawning sandboxed renderers after
+// repeated base launches; single-process mode avoids the device-wide renderer zygote.
+export async function disableWebViewMultiprocess(adbPath: string, serial: string): Promise<boolean> {
+  try {
+    const output = await runAdbShell(
+      adbPath,
+      serial,
+      ['cmd', 'webviewupdate', 'disable-multiprocess'],
+      15_000,
+    )
+    return /success/i.test(output)
+  } catch {
+    return false
+  }
+}
+
 export async function installBaseApk(adbPath: string, serial: string, apkPath: string): Promise<void> {
+  const rendererPids = await listBaseRendererPids(adbPath, serial)
+  await forceStopBase(adbPath, serial)
+  await waitForProcessesExit(adbPath, serial, rendererPids)
   const result = await runAdb(adbPath, ['-s', serial, 'install', '-r', apkPath], 180_000)
   const output = `${result.stdout}\n${result.stderr}`
   if (!/Success/i.test(output)) {
     throw new Error(`底座 APK 安装失败：${output.trim() || 'adb install 未返回 Success'}`)
+  }
+}
+
+async function listBaseRendererPids(adbPath: string, serial: string): Promise<number[]> {
+  const output = await runAdbShell(
+    adbPath,
+    serial,
+    ['dumpsys', 'activity', 'services', 'com.jinyi.mpsdebug'],
+    20_000,
+  )
+  const pids = new Set<number>()
+  for (const match of output.matchAll(/app=ProcessRecord\{\S+ (\d+):/g)) {
+    const pid = Number(match[1])
+    if (Number.isInteger(pid) && pid > 0) pids.add(pid)
+  }
+  return [...pids]
+}
+
+// A stopped base's renderer exits asynchronously; replacing the APK before it is gone can
+// leave the device WebView zygote unable to spawn renderer processes until reboot.
+async function waitForProcessesExit(
+  adbPath: string,
+  serial: string,
+  pids: number[],
+  timeoutMs = 10_000,
+): Promise<void> {
+  if (pids.length === 0) return
+  const deadline = Date.now() + timeoutMs
+  while (true) {
+    const output = await runAdbShell(adbPath, serial, ['ps', '-A', '-o', 'PID'], 15_000)
+    const alive = new Set(output.split(/\s+/).map(Number).filter((pid) => Number.isInteger(pid)))
+    if (pids.every((pid) => !alive.has(pid))) return
+    if (Date.now() >= deadline) {
+      throw new Error(`底座渲染进程未在 ${timeoutMs}ms 内退出，已中止底座安装`)
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
   }
 }
 

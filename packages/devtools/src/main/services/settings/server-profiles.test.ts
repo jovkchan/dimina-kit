@@ -1,11 +1,11 @@
 /**
- * 服务端环境解析：设置里选中哪个环境，登录与 mps 请求就都指向它。
+ * 服务端环境解析：只有一个线上正式环境，登录与 mps 请求都指向它。
  *
- * UAT / 正式是同一个网关（mps 走 `/mps` 前缀，与前端 `/japi/mps/...` 一致），
- * 所以 mps 地址留空必须自动补 `/mps`；本地调试分端口时才用显式值。
+ * mps 走 `/mps` 前缀（与前端 `/japi/mps/...` 一致），留空时自动补 `/mps`。
  */
 import { describe, it, expect } from 'vitest'
 import {
+  PROD_SERVER_BASE_URL,
   parseServerSettings,
   resolveMpsBaseUrl,
   resolveServerEndpoints,
@@ -86,33 +86,47 @@ describe('resolveServerEndpoints', () => {
  *
  * 不变量：**环境列表永远不为空**，地址始终是明确的。
  */
-describe('parseServerSettings — 环境列表永不为空', () => {
-  it('设置文件缺 server 字段时预置「本地」（打包产物同样适用）', () => {
-    const parsed = parseServerSettings(undefined)
-    expect(parsed.profiles.length).toBeGreaterThan(0)
-    expect(parsed.profiles[0]!.id).toBe('local')
-    expect(parsed.selectedId).toBe('local')
-  })
+describe('parseServerSettings — 只保留线上正式环境', () => {
+  const prodProfile = { id: 'prod', label: '正式', baseUrl: PROD_SERVER_BASE_URL }
 
-  it('server.profiles 是空数组时同样预置「本地」', () => {
-    const parsed = parseServerSettings({ profiles: [], selectedId: null })
-    expect(parsed.profiles.length).toBeGreaterThan(0)
-    expect(parsed.selectedId).toBe('local')
-  })
-
-  it('预置的「本地」把 mps 指到 8092，而不是 {登录地址}/mps', () => {
-    const parsed = parseServerSettings(undefined)
-    const endpoints = resolveServerEndpoints(settingsWith(parsed))
-    expect(endpoints?.authBaseUrl).toBe('http://127.0.0.1:8085')
-    expect(endpoints?.mpsBaseUrl).toBe('http://127.0.0.1:8092')
-  })
-
-  it('已配置的环境优先，不被「本地」覆盖', () => {
-    const parsed = parseServerSettings({
-      profiles: [{ id: 'uat', label: 'UAT', baseUrl: 'https://dcm.example.com/japi' }],
-      selectedId: 'uat',
+  it('设置文件缺 server 字段时默认正式环境', () => {
+    expect(parseServerSettings(undefined)).toEqual({
+      profiles: [prodProfile],
+      selectedId: 'prod',
     })
-    expect(parsed.profiles.map((p) => p.id)).toEqual(['uat'])
-    expect(parsed.selectedId).toBe('uat')
+  })
+
+  it('server.profiles 是空数组时同样默认正式环境', () => {
+    expect(parseServerSettings({ profiles: [], selectedId: null })).toEqual({
+      profiles: [prodProfile],
+      selectedId: 'prod',
+    })
+  })
+
+  it('正式环境通过 {登录地址}/mps 访问 mps', () => {
+    const endpoints = resolveServerEndpoints(settingsWith(parseServerSettings(undefined)))
+    expect(endpoints).toEqual({
+      authBaseUrl: 'https://dcms.jinyi-food.com/japi',
+      mpsBaseUrl: 'https://dcms.jinyi-food.com/japi/mps',
+    })
+  })
+
+  it('旧配置里的本地、开发或历史选择都不再生效', () => {
+    expect(parseServerSettings({
+      profiles: [
+        { id: 'local', label: '本地', baseUrl: 'http://127.0.0.1:8085', mpsBaseUrl: 'http://127.0.0.1:8092' },
+        { id: 'uat', label: 'UAT', baseUrl: 'https://uat.example.com/japi' },
+        {
+          id: 'env-dev',
+          label: '开发',
+          baseUrl: 'http://10.0.8.24:8085',
+          mpsBaseUrl: 'http://10.0.8.24:8092',
+        },
+      ],
+      selectedId: 'env-dev',
+    })).toEqual({
+      profiles: [prodProfile],
+      selectedId: 'prod',
+    })
   })
 })

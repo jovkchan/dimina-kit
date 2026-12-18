@@ -67,7 +67,7 @@ WebSocket 首条消息必须认证：
 - `render_eval`（在当前前台 Activity 的 pageFrame WebView 执行脚本）→ `eval_result`
 - 底座主动推送 `log` 事件（host / 启动状态）
 
-客户端主进程会自动完成：查找 ADB 设备 → 检查/安装/更新底座（versionCode `9`）→ 启动底座 → `adb forward` → WS 握手 → 打包 `userData/dimina-fe-output/<sha1(projectPath)>/<appId>` 最新产物并上传 → 启动 logcat 采集 → 在独立「真机调试」窗口输出 Console 并驱动 WXML / AppData / Storage / 编译 面板。
+客户端主进程会自动完成：查找 ADB 设备 → 检查/安装/更新底座（versionCode `10`）→ 启动底座 → `adb forward` → WS 握手 → 打包 `userData/dimina-fe-output/<sha1(projectPath)>/<appId>` 最新产物并上传 → 启动 logcat 采集 → 在独立「真机调试」窗口输出 Console 并驱动 WXML / AppData / Storage / 编译 面板。
 
 ## 客户端资源路径
 

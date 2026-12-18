@@ -1,5 +1,6 @@
 package com.jinyi.mpsdebug
 
+import android.util.Log
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -31,6 +32,7 @@ class DebugWsServer(
     }
 
     private companion object {
+        const val TAG = "MpsDebugWs"
         const val GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         const val MAX_FRAME_SIZE = 128 * 1024 * 1024
     }
@@ -171,7 +173,8 @@ class DebugWsServer(
                     conn.sendJson(errorJson(error.message ?: "internal error"))
                 }
             }
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            Log.w(TAG, "ws client failed", error)
         } finally {
             val conn = connection
             if (conn != null) {
@@ -214,7 +217,7 @@ class DebugWsServer(
             b4 = value
             if (b1 == '\r'.code && b2 == '\n'.code && b3 == '\r'.code && b4 == '\n'.code) break
         }
-        val request = header.toString(StandardCharsets.ISO_8859_1)
+        val request = String(header.toByteArray(), StandardCharsets.ISO_8859_1)
         val lines = request.split("\r\n")
         val keyLine = lines.firstOrNull { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) } ?: return false
         val key = keyLine.substringAfter(':').trim()
