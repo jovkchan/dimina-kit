@@ -1,0 +1,236 @@
+name: Build Clients
+
+# 只构建桌面客户端安装包，不发布 npm 包，也不依赖 NPM_TOKEN。
+# 在 Actions 页面手动运行：填写 release_tag 会额外创建一个 GitHub Release，
+# 留空则只把安装包上传为本次运行的 Actions 产物（保留 30 天）。
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：填写后将本次构建产物发布为 GitHub Release（如 v0.6.10）；留空只上传 Actions 产物'
+        required: false
+        type: string
+      prerelease:
+        description: 'Release 标记为预发布版本（仅填写 release_tag 时生效）'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-clients:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: mac
+            arch: arm64
+            artifact: mac-arm64
+          # macos-13 (Intel) is deprecated; macos-15-intel is the last x86_64
+          # image GitHub Actions will host (through Aug 2027).
+          - os: macos-15-intel
+            platform: mac
+            arch: x64
+            artifact: mac-x64
+          - os: windows-latest
+            platform: win
+            arch: x64
+            artifact: win-x64
+
+    runs-on: ${{ matrix.os }}
+
+    env:
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+
+    steps:
+      - name: Rewrite submodule SSH URL to HTTPS
+        shell: bash
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Cache Electron binaries (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ${{ github.workspace }}/.cache/electron-builder
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache Electron binaries (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ${{ github.workspace }}/.cache/electron-builder
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      - name: Resolve dimina submodule SHA
+        id: dimina
+        shell: bash
+        run: echo "sha=$(git -C dimina rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache dimina container build
+        uses: actions/cache@v5
+        with:
+          path: |
+            packages/devkit/fe/dimina-fe-container
+            dimina/fe/packages/service/dist
+            dimina/fe/packages/render/dist
+            dimina/fe/packages/common/dist
+            dimina/fe/packages/container/dist
+          key: dimina-container-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.dimina.outputs.sha }}-${{ hashFiles('packages/devtools/build-container.js', 'packages/devtools/vite.config.api.js', 'packages/devtools/container-runtime.js', 'packages/devtools/src/simulator/service-apis/**') }}
+
+      - name: Install workspace deps
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      # 进入 dimina/fe 之前必须摘掉 submodule 声明的 pnpm 版本，否则会切换到
+      # 另一个 pnpm.exe 并让该步骤退出 2，详见脚本内注释。
+      - name: Use the runner's pnpm inside dimina/fe
+        run: node .github/scripts/use-runner-pnpm-for-dimina-fe.js
+
+      - name: Install dimina/fe deps
+        working-directory: dimina/fe
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Read devtools version
+        id: ver
+        shell: bash
+        run: |
+          v="$(node -p "require('./packages/devtools/package.json').version")"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Build dimina container
+        run: pnpm --filter @dimina-kit/devtools build:container
+
+      - name: Build devtools
+        run: pnpm run build
+
+      - name: Guard against accidental native deps
+        shell: bash
+        run: |
+          leaks=$(find node_modules -name '*.node' \
+            -not -path '*/fsevents/**' \
+            -not -path '*/@esbuild/**' \
+            -not -path '*/esbuild-*/**' \
+            -not -path '*/@oxc-*/**' \
+            -not -path '*/oxc-*/**' \
+            -not -path '*/@rolldown/**' \
+            -not -path '*/@rolldown+*/**' \
+            -not -path '*/rolldown-*/**' \
+            -not -path '*/@parcel/watcher*/**' \
+            -not -path '*/@parcel+watcher*/**' \
+            -not -path '*/lightningcss-*/**' \
+            -not -path '*/iconv-corefoundation/**' \
+            -not -path '*/@electron-internal/**' \
+            -not -path '*/@electron-internal+extract-zip*/**' \
+            | head -5)
+          if [ -n "$leaks" ]; then
+            echo "::error::native .node binaries found; revisit npmRebuild:false"
+            echo "$leaks"
+            exit 1
+          fi
+
+      - name: Package Electron app
+        working-directory: packages/devtools
+        # electron-builder defaults to the host arch when no --x64/--arm64 flag
+        # is given; two mac runners (arm64 + Intel) share this matrix, so pass
+        # the arch explicitly.
+        run: pnpm dist --${{ matrix.platform }} --${{ matrix.arch }} --publish never
+
+      # The compile toolchain's native bindings (@esbuild/<platform>,
+      # @oxc-parser/binding-<platform>) must ship in app.asar.unpacked or the
+      # packaged app fails at compile time. electron-builder silently drops a
+      # binding whose version loses the pnpm public-hoist slot (e.g. two esbuild
+      # versions in the workspace), so assert presence on every platform build.
+      - name: Guard packaged compile toolchain natives
+        shell: bash
+        working-directory: packages/devtools
+        run: |
+          set -euo pipefail
+          unpacked=$(find release -type d -name app.asar.unpacked | head -1)
+          if [ -z "$unpacked" ]; then
+            echo "::error::app.asar.unpacked not found under packages/devtools/release"
+            exit 1
+          fi
+          for scope in @esbuild @oxc-parser; do
+            if ! ls -d "$unpacked/node_modules/$scope"/*/ >/dev/null 2>&1; then
+              echo "::error::$scope platform binding missing from packaged app ($unpacked)"
+              exit 1
+            fi
+          done
+
+      - name: Rename macOS dmg
+        if: matrix.platform == 'mac'
+        shell: bash
+        working-directory: packages/devtools/release
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(*.dmg)
+          if (( ${#dmgs[@]} != 1 )); then
+            echo "Expected exactly 1 dmg, found ${#dmgs[@]}: ${dmgs[*]}" >&2
+            exit 1
+          fi
+          mv "${dmgs[0]}" "jymps-${VER}-mac-${ARCH}.dmg"
+
+      - name: Upload client installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: jymps-${{ matrix.artifact }}
+          path: |
+            packages/devtools/release/jymps-*-mac-*.dmg
+            packages/devtools/release/jymps_win_64x_*.exe
+          retention-days: 30
+          if-no-files-found: error
+
+  release:
+    if: inputs.release_tag != ''
+    needs: build-clients
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: artifacts
+          pattern: jymps-*
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ls -l artifacts
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --clobber
+          else
+            args=(--title "$TAG" --target "$GITHUB_SHA" --generate-notes)
+            if [ "$PRERELEASE" = "true" ]; then
+              args+=(--prerelease)
+            fi
+            gh release create "$TAG" artifacts/* "${args[@]}"
+          fi

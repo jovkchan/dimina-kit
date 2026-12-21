@@ -3,7 +3,7 @@
  *
  * Run after `electron-builder` has produced the installer:
  *
- *   pnpm dist && node scripts/write-version-manifest.mjs
+ *   pnpm dist --win --x64 --publish never && node scripts/write-version-manifest.mjs
  *
  * The manifest is what the packaged app fetches to decide whether to upgrade
  * (see `src/main/services/update/minio-version-checker.ts`). It is a plain
