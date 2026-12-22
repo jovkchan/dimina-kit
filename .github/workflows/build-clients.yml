@@ -25,7 +25,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # macos-15 is an arm64 image (macos-latest moved to macOS 26 and sat
+          # queued without a runner). Keep the arm64 label explicit.
+          - os: macos-15
             platform: mac
             arch: arm64
             artifact: mac-arm64
