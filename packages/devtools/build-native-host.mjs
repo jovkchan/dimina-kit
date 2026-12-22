@@ -26,8 +26,12 @@
 
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+
+const require = createRequire(import.meta.url)
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(__dirname, '../..')
@@ -63,11 +67,14 @@ if (!existsSync(GEOMETRY_DIST)) {
 }
 
 // 1. Compile the service-host TypeScript.
-const tsc = spawnSync('npx', ['tsc', '-p', 'tsconfig.service-host.json'], {
-  cwd: __dirname,
-  stdio: 'inherit',
-  shell: true,
-})
+const tsc = spawnSync(
+  process.execPath,
+  [require.resolve('typescript/bin/tsc'), '-p', 'tsconfig.service-host.json'],
+  {
+    cwd: __dirname,
+    stdio: 'inherit',
+  },
+)
 if (tsc.status !== 0) process.exit(tsc.status ?? 1)
 
 // 1a. Make the emitted service-host bundle loadable as plain browser ES modules.
@@ -99,20 +106,14 @@ if (tsc.status !== 0) process.exit(tsc.status ?? 1)
 // this into each render-host <webview>'s main world via executeJavaScript (see
 // render-inspect.ts); it has no electron/node imports, so it bundles for the
 // browser. Reuses wxml-extract through the bundle — no logic duplication.
-const inspect = spawnSync(
-  'npx',
-  [
-    'esbuild',
-    'src/render-host/render-inspect.ts',
-    '--bundle',
-    '--format=iife',
-    '--platform=browser',
-    '--target=chrome120',
-    '--outfile=dist/render-host/render-inspect.js',
-  ],
-  { cwd: __dirname, stdio: 'inherit', shell: true },
-)
-if (inspect.status !== 0) process.exit(inspect.status ?? 1)
+await build({
+  entryPoints: [join(__dirname, 'src/render-host/render-inspect.ts')],
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: 'chrome120',
+  outfile: join(__dirname, 'dist/render-host/render-inspect.js'),
+})
 
 // 2. Copy upstream native-host dependencies into package-local dist assets.
 for (const { src, dest } of NATIVE_HOST_ASSETS) {
