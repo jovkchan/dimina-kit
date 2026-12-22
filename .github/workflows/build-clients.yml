@@ -25,9 +25,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-15 is an arm64 image (macos-latest moved to macOS 26 and sat
-          # queued without a runner). Keep the arm64 label explicit.
-          - os: macos-15
+          # GitHub-hosted arm64 macOS runners stay queued for this repository,
+          # so the arm64 dmg is cross-built on the Intel image; electron-builder
+          # packages the arm64 Electron binary without needing an arm64 host.
+          - os: macos-15-intel
             platform: mac
             arch: arm64
             artifact: mac-arm64
