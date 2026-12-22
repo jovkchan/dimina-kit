@@ -18,10 +18,10 @@
  * bundler inlines the whole import graph into the two outfiles below, then
  * this script asserts the no-import invariant holds before declaring success.
  */
-import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -31,25 +31,26 @@ const ENTRIES = [
 ]
 
 for (const { src, outfile } of ENTRIES) {
-  const r = spawnSync(
-    'npx',
-    ['esbuild', src, '--bundle', '--format=esm', '--target=es2022', '--platform=browser', `--outfile=${outfile}`],
-    { cwd: __dirname, stdio: 'inherit', shell: true },
-  )
-  if (r.status !== 0) process.exit(r.status ?? 1)
+  await build({
+    entryPoints: [join(__dirname, src)],
+    bundle: true,
+    format: 'esm',
+    target: 'es2022',
+    platform: 'browser',
+    outfile: join(__dirname, outfile),
+  })
 }
 
 // worker-files.ts additionally ships as CJS (exports map `require` condition)
 // so CommonJS hosts (e.g. qdmp-web-workbench's server.cjs) can consume the
 // worker-artifact contract without require(esm) support.
-{
-  const r = spawnSync(
-    'npx',
-    ['esbuild', 'src/worker-files.ts', '--format=cjs', '--platform=neutral', '--target=es2022', '--outfile=dist/worker-files.cjs'],
-    { cwd: __dirname, stdio: 'inherit', shell: true },
-  )
-  if (r.status !== 0) process.exit(r.status ?? 1)
-}
+await build({
+  entryPoints: [join(__dirname, 'src/worker-files.ts')],
+  format: 'cjs',
+  platform: 'neutral',
+  target: 'es2022',
+  outfile: join(__dirname, 'dist/worker-files.cjs'),
+})
 
 // Self-check: assert both bundles are single-file, import-free ESM.
 let failed = false
