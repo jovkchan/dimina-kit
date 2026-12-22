@@ -43,7 +43,7 @@ async function openAndDownload() {
   act(() => { listeners.get(UpdateChannel.Available)!(UPDATE_INFO) })
   invokeStrictMock.mockResolvedValueOnce({ success: true })
   fireEvent.click(await screen.findByRole('button', { name: '下载' }))
-  await screen.findByRole('button', { name: '安装并重启' })
+  await screen.findByRole('button', { name: '安装' })
 }
 
 describe('UpdateDialog: install failure feedback', () => {
@@ -51,7 +51,7 @@ describe('UpdateDialog: install failure feedback', () => {
     await openAndDownload()
     invokeStrictMock.mockResolvedValueOnce({ success: false, error: 'no application associated with this file' })
 
-    fireEvent.click(screen.getByRole('button', { name: '安装并重启' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
 
     await waitFor(() => {
       expect(screen.getByText('安装失败：no application associated with this file')).toBeInTheDocument()
@@ -62,7 +62,7 @@ describe('UpdateDialog: install failure feedback', () => {
   it('Retry after an install failure retries install(), not a fresh download()', async () => {
     await openAndDownload()
     invokeStrictMock.mockResolvedValueOnce({ success: false, error: 'boom' })
-    fireEvent.click(screen.getByRole('button', { name: '安装并重启' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
     await screen.findByRole('button', { name: '重试' })
 
     invokeStrictMock.mockClear()

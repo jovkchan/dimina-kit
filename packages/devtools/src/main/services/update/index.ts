@@ -6,5 +6,9 @@ export type {
   PickAssetContext,
   VersionScheme,
 } from './github-release-checker.js'
-export { createMinioVersionChecker, compareVersions } from './minio-version-checker.js'
-export type { MinioVersionCheckerOptions, VersionManifest } from './minio-version-checker.js'
+export { createMinioVersionChecker, compareVersions, pickPlatformDownload } from './minio-version-checker.js'
+export type {
+  MinioVersionCheckerOptions,
+  VersionManifest,
+  VersionPlatformDownload,
+} from './minio-version-checker.js'

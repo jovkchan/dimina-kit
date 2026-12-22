@@ -136,7 +136,7 @@ export function UpdateDialog() {
           <DialogDescription>
             {stage === 'prompt' && `新版本 ${info.version} 可用。`}
             {stage === 'downloading' && `正在下载… ${progress}%`}
-            {stage === 'ready' && '下载完成。点击安装后应用会重启并应用更新。'}
+            {stage === 'ready' && '下载完成。点击安装后会打开安装程序，应用将退出。'}
             {stage === 'error' && `${failedAction === 'install' ? '安装' : '下载'}失败：${error}`}
           </DialogDescription>
         </DialogHeader>
@@ -168,7 +168,7 @@ export function UpdateDialog() {
             </>
           )}
           {stage === 'ready' && (
-            <Button onClick={handleInstall}>安装并重启</Button>
+            <Button onClick={handleInstall}>安装</Button>
           )}
           {stage === 'error' && (
             <>

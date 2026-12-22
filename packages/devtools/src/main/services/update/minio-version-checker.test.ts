@@ -49,8 +49,13 @@ afterEach(async () => {
   }
 })
 
-function checker() {
-  return createMinioVersionChecker({ manifestUrl: `${baseUrl}/version.json`, timeoutMs: 2000 })
+function checker(platform: NodeJS.Platform = 'win32', arch = 'x64') {
+  return createMinioVersionChecker({
+    manifestUrl: `${baseUrl}/version.json`,
+    timeoutMs: 2000,
+    platform,
+    arch,
+  })
 }
 
 describe('checkForUpdates', () => {
@@ -114,6 +119,112 @@ describe('checkForUpdates', () => {
       downloadUrl: 'https://example.com/x.exe',
     })
     expect(await checker().checkForUpdates('0.6.2')).toBeNull()
+  })
+
+  it('falls back to the legacy top-level downloadUrl on Windows only', async () => {
+    manifestBody = JSON.stringify({
+      version: '0.6.3',
+      downloadUrl: 'https://example.com/jymps_win_64x_0.6.3.exe',
+      sha256: 'legacy-digest',
+    })
+
+    expect(await checker('win32', 'x64').checkForUpdates('0.6.2')).toEqual({
+      version: '0.6.3',
+      downloadUrl: 'https://example.com/jymps_win_64x_0.6.3.exe',
+      sha256: 'legacy-digest',
+    })
+    // A macOS client must never be handed the Windows installer by a legacy manifest.
+    expect(await checker('darwin', 'arm64').checkForUpdates('0.6.2')).toBeNull()
+    expect(await checker('darwin', 'x64').checkForUpdates('0.6.2')).toBeNull()
+  })
+})
+
+describe('platform package selection', () => {
+  const multiPlatformManifest = JSON.stringify({
+    version: '0.7.0',
+    downloadUrl: 'https://example.com/jymps_win_64x_0.7.0.exe',
+    sha256: 'win-digest',
+    downloads: {
+      'win32-x64': {
+        downloadUrl: 'https://example.com/jymps_win_64x_0.7.0.exe',
+        sha256: 'win-digest',
+      },
+      'darwin-arm64': {
+        downloadUrl: 'https://example.com/jymps-0.7.0-mac-arm64.dmg',
+        sha256: 'arm64-digest',
+      },
+      'darwin-x64': {
+        downloadUrl: 'https://example.com/jymps-0.7.0-mac-x64.dmg',
+        sha256: 'x64-digest',
+      },
+    },
+  })
+
+  it('macOS arm64 picks its own dmg and digest from downloads', async () => {
+    manifestBody = multiPlatformManifest
+
+    expect(await checker('darwin', 'arm64').checkForUpdates('0.6.10')).toEqual({
+      version: '0.7.0',
+      downloadUrl: 'https://example.com/jymps-0.7.0-mac-arm64.dmg',
+      sha256: 'arm64-digest',
+    })
+  })
+
+  it('macOS x64 picks the x64 dmg, not the arm64 one', async () => {
+    manifestBody = multiPlatformManifest
+
+    expect(await checker('darwin', 'x64').checkForUpdates('0.6.10')).toEqual({
+      version: '0.7.0',
+      downloadUrl: 'https://example.com/jymps-0.7.0-mac-x64.dmg',
+      sha256: 'x64-digest',
+    })
+  })
+
+  it('Windows prefers its downloads entry when present', async () => {
+    manifestBody = JSON.stringify({
+      version: '0.7.0',
+      downloadUrl: 'https://example.com/legacy.exe',
+      downloads: {
+        'win32-x64': {
+          downloadUrl: 'https://example.com/jymps_win_64x_0.7.0.exe',
+          sha256: 'win-digest',
+        },
+      },
+    })
+
+    expect(await checker('win32', 'x64').checkForUpdates('0.6.10')).toEqual({
+      version: '0.7.0',
+      downloadUrl: 'https://example.com/jymps_win_64x_0.7.0.exe',
+      sha256: 'win-digest',
+    })
+  })
+
+  it('reports no update when the manifest has no package for the running platform/arch', async () => {
+    manifestBody = JSON.stringify({
+      version: '0.7.0',
+      downloads: {
+        'win32-x64': { downloadUrl: 'https://example.com/jymps_win_64x_0.7.0.exe' },
+      },
+    })
+
+    expect(await checker('darwin', 'arm64').checkForUpdates('0.6.10')).toBeNull()
+    expect(await checker('linux', 'x64').checkForUpdates('0.6.10')).toBeNull()
+  })
+
+  it('ignores malformed downloads entries and still serves valid ones', async () => {
+    manifestBody = JSON.stringify({
+      version: '0.7.0',
+      downloads: {
+        'darwin-arm64': { sha256: 'missing-url' },
+        'darwin-x64': { downloadUrl: 'https://example.com/jymps-0.7.0-mac-x64.dmg' },
+      },
+    })
+
+    expect(await checker('darwin', 'arm64').checkForUpdates('0.6.10')).toBeNull()
+    expect(await checker('darwin', 'x64').checkForUpdates('0.6.10')).toEqual({
+      version: '0.7.0',
+      downloadUrl: 'https://example.com/jymps-0.7.0-mac-x64.dmg',
+    })
   })
 })
 

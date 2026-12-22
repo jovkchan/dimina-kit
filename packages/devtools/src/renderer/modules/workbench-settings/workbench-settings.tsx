@@ -66,7 +66,7 @@ function ThemeModeSelector({ theme, onSelect }: { theme: ThemeSource, onSelect: 
 /**
  * 版本与更新：显示当前版本，并提供「检查更新」。
  *
- * 检查到新版本后会静默下载并安装，然后应用自动退出，由安装程序接管。
+ * 检查到新版本后会下载当前平台的安装包并交给安装程序，然后应用退出由安装流程接管。
  * 开发运行或宿主未提供 updateChecker 时，按钮显示为不可用并说明原因。
  */
 function AboutSection({
@@ -85,7 +85,7 @@ function AboutSection({
       <div>
         <h2 className="text-[13px] font-medium mb-1">版本与更新</h2>
         <p className="text-[11px] leading-relaxed text-text-secondary">
-          检查到新版本后会静默下载并安装，安装完成后应用会自动重新打开。
+          检查到新版本后会下载当前平台的安装包并启动安装，应用退出后按安装提示完成升级。
         </p>
       </div>
 
@@ -118,7 +118,7 @@ function AboutSection({
           }`}
         >
           {outcome.status === 'up-to-date' && '已是最新版本'}
-          {outcome.status === 'installed' && `已安装 ${outcome.version}，应用即将退出并重新打开`}
+          {outcome.status === 'installed' && `已下载 ${outcome.version}，安装已启动，应用即将退出`}
           {outcome.status === 'failed' && `更新失败：${outcome.error ?? '未知错误'}`}
           {outcome.status === 'unavailable' && '当前运行方式不支持自动更新'}
         </div>

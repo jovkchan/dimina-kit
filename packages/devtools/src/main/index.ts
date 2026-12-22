@@ -21,8 +21,10 @@ suppressEpipe()
 //   to this entry point.
 //
 // The manifest is a static file on MinIO next to the installers, so publishing
-// a release is "upload the exe, then upload version.json" — no API and no
-// server code. `scripts/write-version-manifest.mjs` generates it after a build.
+// a release is "upload the platform installers, then upload version.json" — no
+// API and no server code. The checker picks the package for the running
+// platform/arch from `downloads` in the manifest (see minio-version-checker.ts);
+// `scripts/write-version-manifest.mjs` generates the manifest from build output.
 const UPDATE_MANIFEST_URL =
   process.env.JYMPS_UPDATE_MANIFEST_URL ??
   'https://dcms.jinyi-food.com/miniofile/jympsupgrade/version.json'

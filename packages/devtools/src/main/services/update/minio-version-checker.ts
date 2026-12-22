@@ -2,22 +2,35 @@
  * Update checker backed by a static `version.json` on MinIO.
  *
  * The manifest is a plain file next to the installers, so publishing a release
- * is "upload the exe, then upload version.json" — no API, no auth, no server
- * code. Shape (see `scripts/write-version-manifest.mjs`, which generates it):
+ * is "upload the installers, then upload version.json" — no API, no auth, no
+ * server code. Shape (see `scripts/write-version-manifest.mjs`, which
+ * generates it):
  *
  * ```json
  * {
  *   "version": "0.6.3",
  *   "downloadUrl": "https://.../jymps_win_64x_0.6.3.exe",
+ *   "sha256": "...",
+ *   "downloads": {
+ *     "win32-x64": { "downloadUrl": "https://.../jymps_win_64x_0.6.3.exe", "sha256": "..." },
+ *     "darwin-arm64": { "downloadUrl": "https://.../jymps-0.6.3-mac-arm64.dmg", "sha256": "..." },
+ *     "darwin-x64": { "downloadUrl": "https://.../jymps-0.6.3-mac-x64.dmg", "sha256": "..." }
+ *   },
  *   "releaseNotes": "...",
  *   "mandatory": false,
- *   "sha256": "...",
  *   "publishedAt": "2026-12-14T08:00:00.000Z"
  * }
  * ```
  *
- * Only `version` and `downloadUrl` are required. A manifest that cannot be
- * fetched or parsed is treated as "no update" — an unreachable update server
+ * `downloads` is keyed by `${process.platform}-${process.arch}` (Node's
+ * platform identifiers). The top-level `downloadUrl`/`sha256` pair is kept for
+ * Windows builds that predate `downloads` and is only ever used as a Windows
+ * fallback — a macOS client must never fall back to it, or it would download
+ * the Windows installer.
+ *
+ * Only `version` plus a download for the current platform are required. A
+ * manifest that cannot be fetched or parsed, or that ships no package for the
+ * current platform, is treated as "no update" — an unreachable update server
  * must never block the app from starting.
  */
 
@@ -29,13 +42,22 @@ import crypto from 'node:crypto'
 import { app } from 'electron'
 import type { UpdateChecker, UpdateInfo } from '../../../shared/types.js'
 
+export interface VersionPlatformDownload {
+  downloadUrl: string
+  /** Lowercase hex SHA-256 of this platform's package, when published. */
+  sha256?: string
+}
+
 export interface VersionManifest {
   version: string
-  downloadUrl: string
+  /** 旧版 Windows 客户端读取的默认安装包地址，新清单仍保留以兼容已安装的旧版本。 */
+  downloadUrl?: string
+  /** Top-level digest paired with the legacy top-level `downloadUrl`. */
+  sha256?: string
+  /** 按 `${platform}-${arch}` 区分的安装包，如 `win32-x64`、`darwin-arm64`。 */
+  downloads?: Record<string, VersionPlatformDownload>
   releaseNotes?: string
   mandatory?: boolean
-  /** Lowercase hex SHA-256 of the installer; verified after download when present. */
-  sha256?: string
   publishedAt?: string
 }
 
@@ -44,31 +66,39 @@ export interface MinioVersionCheckerOptions {
   manifestUrl: string
   /** Request timeout in ms. Default: 10s. */
   timeoutMs?: number
+  /** Platform used to select a package from `downloads`. Default: `process.platform`. */
+  platform?: NodeJS.Platform
+  /** Architecture used to select a package from `downloads`. Default: `process.arch`. */
+  arch?: string
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000
 
 export function createMinioVersionChecker(opts: MinioVersionCheckerOptions): UpdateChecker {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const platform = opts.platform ?? process.platform
+  const arch = opts.arch ?? process.arch
 
   return {
     async checkForUpdates(currentVersion: string): Promise<UpdateInfo | null> {
       const manifest = await fetchManifest(opts.manifestUrl, timeoutMs)
       if (!manifest) return null
       if (compareVersions(manifest.version, currentVersion) <= 0) return null
+      const download = pickPlatformDownload(manifest, platform, arch)
+      if (!download) return null
       return {
         version: manifest.version,
-        downloadUrl: manifest.downloadUrl,
+        downloadUrl: download.downloadUrl,
         releaseNotes: manifest.releaseNotes,
         mandatory: manifest.mandatory,
-        sha256: manifest.sha256,
+        ...(download.sha256 ? { sha256: download.sha256 } : {}),
       }
     },
 
     async downloadUpdate(info: UpdateInfo, onProgress?: (percent: number) => void): Promise<string> {
       const dir = path.join(app.getPath('temp'), 'jymps-update')
       fs.mkdirSync(dir, { recursive: true })
-      const fileName = path.basename(new URL(info.downloadUrl).pathname) || 'jymps-update.exe'
+      const fileName = path.basename(new URL(info.downloadUrl).pathname) || 'jymps-update'
       const filePath = path.join(dir, fileName)
 
       await downloadFile(info.downloadUrl, filePath, timeoutMs, onProgress)
@@ -110,18 +140,58 @@ async function fetchManifest(url: string, timeoutMs: number): Promise<VersionMan
   if (!isRecord(parsed)) return null
   const version = typeof parsed.version === 'string' ? parsed.version.trim() : ''
   const downloadUrl = typeof parsed.downloadUrl === 'string' ? parsed.downloadUrl.trim() : ''
-  if (!version || !downloadUrl) {
-    console.warn('[update] version.json is missing version or downloadUrl')
+  const downloads = parseDownloads(parsed.downloads)
+  if (!version || (!downloadUrl && !downloads)) {
+    console.warn('[update] version.json is missing version or download URLs')
     return null
   }
   return {
     version,
-    downloadUrl,
+    ...(downloadUrl ? { downloadUrl } : {}),
+    ...(downloads ? { downloads } : {}),
     ...(typeof parsed.releaseNotes === 'string' ? { releaseNotes: parsed.releaseNotes } : {}),
     ...(typeof parsed.mandatory === 'boolean' ? { mandatory: parsed.mandatory } : {}),
     ...(typeof parsed.sha256 === 'string' ? { sha256: parsed.sha256 } : {}),
     ...(typeof parsed.publishedAt === 'string' ? { publishedAt: parsed.publishedAt } : {}),
   }
+}
+
+function parseDownloads(value: unknown): Record<string, VersionPlatformDownload> | undefined {
+  if (!isRecord(value)) return undefined
+  const downloads: Record<string, VersionPlatformDownload> = {}
+  for (const [key, raw] of Object.entries(value)) {
+    if (!isRecord(raw)) continue
+    const downloadUrl = typeof raw.downloadUrl === 'string' ? raw.downloadUrl.trim() : ''
+    if (!downloadUrl) continue
+    const sha256 = typeof raw.sha256 === 'string' ? raw.sha256.trim() : ''
+    downloads[key] = { downloadUrl, ...(sha256 ? { sha256 } : {}) }
+  }
+  return Object.keys(downloads).length > 0 ? downloads : undefined
+}
+
+/**
+ * Select the package that matches `platform`/`arch`.
+ *
+ * `downloads` wins when it has an entry for the running platform. The legacy
+ * top-level `downloadUrl` only describes a Windows installer, so it is used
+ * solely as a `win32` fallback — never for macOS/Linux.
+ */
+export function pickPlatformDownload(
+  manifest: VersionManifest,
+  platform: NodeJS.Platform,
+  arch: string,
+): VersionPlatformDownload | null {
+  const entry = manifest.downloads?.[`${platform}-${arch}`]
+  if (entry) {
+    return { downloadUrl: entry.downloadUrl, ...(entry.sha256 ? { sha256: entry.sha256 } : {}) }
+  }
+  if (platform === 'win32' && manifest.downloadUrl) {
+    return {
+      downloadUrl: manifest.downloadUrl,
+      ...(manifest.sha256 ? { sha256: manifest.sha256 } : {}),
+    }
+  }
+  return null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -192,7 +192,7 @@ export class UpdateManager {
    * wizard so the user can see the target directory, progress and any failure;
    * this app then quits so the installer can replace the files it holds open.
    */
-  async checkAndInstallSilently(): Promise<UpdateCheckOutcome> {
+  async checkAndInstall(): Promise<UpdateCheckOutcome> {
     const result = await this.check()
     if (!result.hasUpdate || !result.info) {
       return { status: 'up-to-date' }

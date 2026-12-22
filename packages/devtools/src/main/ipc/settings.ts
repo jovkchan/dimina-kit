@@ -98,7 +98,7 @@ export function registerSettingsIpc(input: IpcInput<SettingsIpcCtx>): Disposable
       if (!manager) {
         return { status: 'unavailable' as const }
       }
-      return manager.checkAndInstallSilently()
+      return manager.checkAndInstall()
     })
     .handleRouted(SettingsChannel.SetVisible, async (ctx, _e, ...args: unknown[]) => {
       const [visible] = validate(SettingsChannel.SetVisible, SettingsSetVisibleSchema, args)

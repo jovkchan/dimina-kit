@@ -248,7 +248,7 @@ async function promptUpdateBeforeLogin(
   })
   if (response !== 0) return
 
-  const outcome = await manager.checkAndInstallSilently()
+  const outcome = await manager.checkAndInstall()
   if (outcome.status === 'installed') return
   await dialog.showMessageBox({
     type: 'error',
